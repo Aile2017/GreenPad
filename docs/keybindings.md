@@ -19,6 +19,7 @@ Complete reference of all keyboard shortcuts, organized by category.
 | `Ctrl+E` | Save and exit |
 | `Ctrl+Shift+E` | Discard changes and exit |
 | `Ctrl+F4` | Exit |
+| `Ctrl+W` | Exit |
 | `Escape` | Quick exit (when enabled in settings) |
 
 ---
