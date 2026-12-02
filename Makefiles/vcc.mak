@@ -56,7 +56,7 @@ PRE:
 ###############################################################################
 
 RES = $(INTDIR)\gp_rsrc.res
-DEF = /D NDEBUG /D UNICODE /D _UNICODE /D USEGLOBALIME
+DEF = /D NDEBUG /D UNICODE /D _UNICODE /D USEGLOBALIME /D PM_DPIAWARE
 
 COPT = /nologo $(DEF) /utf-8 /O1 /Os /Gy /Gw /GL /GR- /EHs-c- /Zc:wchar_t /Fd$(INTDIR) /W3 /wd4244 /wd4267 /MD /c
 LOPT = /nologo /manifest:no /LTCG /OPT:REF /OPT:ICF
