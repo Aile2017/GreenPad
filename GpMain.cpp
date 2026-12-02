@@ -287,30 +287,38 @@ int GpStBar::AutoResize( bool maximized )
 	w[6] = width();
 
 	HDC dc = ::GetDC( hwnd() );
+	// Measure with the font the status bar actually draws with (not the DC's
+	// default system font), and add padding for the part borders/margins.
+	// The average char width scales with both font and DPI.
+	HFONT hfont = (HFONT)SendMsg( WM_GETFONT );
+	HGDIOBJ oldfont = hfont ? ::SelectObject( dc, hfont ) : NULL;
+	TEXTMETRIC tm;
+	int pad = ::GetTextMetrics( dc, &tm ) ? tm.tmAveCharWidth : 8;
 	SIZE s;
 	if( ::GetTextExtentPoint( dc, TEXT("CRLF1M"), 6, &s ) )        // LB_PART
-		w[5] = w[6] - s.cx;
+		w[5] = w[6] - s.cx - pad;
 	else w[5] = w[6] - 50;
 	if( ::GetTextExtentPoint( dc, TEXT("BBBWWW (100)"), 12, &s ) ) // CS_PART
-		w[4] = w[5] - s.cx;
+		w[4] = w[5] - s.cx - pad;
 	else w[4] = w[5] - 90;
 	if( ::GetTextExtentPoint( dc, TEXT("U+100000"), 8, &s ) )      // UNI_PART
-		w[3] = w[4] - s.cx;
+		w[3] = w[4] - s.cx - pad;
 	else w[3] = w[4] - 60;
-	if( ::GetTextExtentPoint( dc, TEXT("990 %"), 5, &s ) )         // ZOOM_PART
-		w[2] = w[3] - s.cx;
+	if( ::GetTextExtentPoint( dc, TEXT("9999 %"), 6, &s ) )        // ZOOM_PART
+		w[2] = w[3] - s.cx - pad;
 	else w[2] = w[3] - 45;
 	if( ::GetTextExtentPoint( dc, TEXT("Plain Text XX"), 13, &s ) ) // DT_PART
-		w[1] = w[2] - s.cx;
+		w[1] = w[2] - s.cx - pad;
 	else w[1] = w[2] - 90;
 	if( ::GetTextExtentPoint( dc, TEXT(" RO"), 3, &s ) )            // RO_PART
-		w[0] = w[1] - s.cx;
+		w[0] = w[1] - s.cx - pad;
 	else w[0] = w[1] - 30;
 	if( w[0] < width()/3 )
 		w[0] = width()/3;
 	if( w[0] > w[1] - 12 )
 		w[0] = w[1] - 12;
 
+	if( oldfont ) ::SelectObject( dc, oldfont );
 	::ReleaseDC( hwnd(), dc );
 
 	SetParts( countof(w), w );
