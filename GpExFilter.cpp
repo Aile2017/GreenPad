@@ -533,6 +533,9 @@ void GreenPadWnd::on_exfilter()
 	} else if (treatAsSuccess && !stdoutBuf) {
 		// stdout buffer allocation failed; leave text unchanged silently
 		if (!hadSelection) edit_.getCursor().MoveCur(origCurPos, false);
+	} else if (treatAsSuccess && exitCode == 1 && stdoutSize == 0) {
+		// No matches: leave the text unchanged
+		if (!hadSelection) edit_.getCursor().MoveCur(origCurPos, false);
 	} else if (treatAsSuccess) {
 		// Decode stdout bytes directly from memory
 		TextFileR tfr(filterCp);
