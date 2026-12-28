@@ -283,6 +283,9 @@ public:
 	//@{Set save position flag to current position //@}
 	inline void SavedHere() { savedPos_ = lastOp_; }
 
+	//@{ No state matches the file: modified until the next save //@}
+	inline void SavedNowhere() { savedPos_ = NULL; }
+
 	//@{ Specify the Undo/Redo count limit. -1 = Infinite //@}
 	void SetLimit( long lim );
 
@@ -359,7 +362,9 @@ public:
 	void OpenFile( ki::TextFileR& tf );
 
 	//@{Save file //@}
-	void SaveFile( ki::TextFileW& tf );
+	//	Also closes tf. false if writing failed (see GetLastError());
+	//	the document is then marked as modified.
+	bool SaveFile( ki::TextFileW& tf );
 
 	//@{Discard contents //@}
 	void ClearAll();

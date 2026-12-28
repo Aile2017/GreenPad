@@ -262,8 +262,8 @@ public:
 	//@{ open //@}
 	bool Open( const TCHAR* fname );
 
-	//@{ close //@}
-	void Close();
+	//@{ close. false if any write failed (see GetLastError()) //@}
+	bool Close();
 
 	//@{ Write one line //@}
 	void WriteLine( const unicode* buf, size_t siz, bool lastline );

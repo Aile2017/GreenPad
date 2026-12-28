@@ -2150,8 +2150,9 @@ bool GreenPadWnd::OpenByMyself( const ki::Path& fn, int cs, bool needReConf, boo
 			notry = (DT == DRIVE_REMOTE) || (DT == DRIVE_CDROM);
 		}
 
-		TextFileW tfw( cs, lb_ );
-		if (!notry && !tfw.Open( fn.c_str() ) && GetLastError() == ERROR_ACCESS_DENIED )
+		// Never use TextFileW here: it empties the file.
+		FileW fw;
+		if (!notry && !fw.Open( fn.c_str(), /*creat=*/false ) && GetLastError() == ERROR_ACCESS_DENIED )
 		{
 			if( !networkpath )
 			{
@@ -2332,8 +2333,23 @@ bool GreenPadWnd::Save()
 			MsgBox( fnerror.c_str(), RzsString(IDS_SAVEERROR).c_str() );
 			return false;
 		}
-		// If the file was successfully saved
-		edit_.getDoc().SaveFile( tf );
+		if( !edit_.getDoc().SaveFile( tf ) )
+		{
+			// The file is already damaged, but the text is still here.
+			DWORD err = GetLastError();
+			// Do not offer to reload the damaged file.
+			old_filetime_ = filename_.getLastWriteTime();
+			String msg = filename_ + TEXT("\n\n");
+			msg += RzsString(IDS_SAVEINCOMPLETE).c_str();
+			msg += TEXT("\n\nError #");
+			msg += SInt2Str(err).c_str();
+			TCHAR sys[256];
+			if( ::FormatMessage( FORMAT_MESSAGE_FROM_SYSTEM|FORMAT_MESSAGE_IGNORE_INSERTS,
+					NULL, err, 0, sys, countof(sys), NULL ) )
+				msg += TEXT(": "), msg += sys;
+			MsgBox( msg.c_str(), RzsString(IDS_SAVEERROR).c_str(), MB_OK|MB_ICONERROR );
+			return false;
+		}
 	}
 	UpdateWindowName();
 	// [Recently used files] Update

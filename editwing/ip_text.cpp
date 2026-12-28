@@ -782,11 +782,21 @@ Command* MacroCommand::operator()( Document& doc ) const
 // Save to file, Save to file
 //-------------------------------------------------------------------------
 
-void Document::SaveFile( ki::TextFileW& tf )
+bool Document::SaveFile( ki::TextFileW& tf )
 {
-	urdo_.SavedHere();
 	for( ulong i=0,iLast=tln()-1; i<=iLast; ++i )
 		tf.WriteLine( tl(i), len(i), i==iLast );
+
+	if( tf.Close() )
+	{
+		urdo_.SavedHere();
+		return true;
+	}
+	const DWORD err = ::GetLastError();
+	urdo_.SavedNowhere();
+	Fire_MODIFYFLAGCHANGE();
+	::SetLastError( err );
+	return false;
 }
 
 

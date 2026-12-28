@@ -216,6 +216,7 @@ FileW::FileW()
 	: handle_( INVALID_HANDLE_VALUE )
 	, buf_   ( (uchar *)malloc( sizeof(uchar) * BUFSIZE ) )
 	, bPos_  ( 0 )
+	, err_   ( 0 )
 {
 }
 
@@ -227,8 +228,18 @@ FileW::~FileW()
 
 void FileW::Flush()
 {
-	DWORD dummy;
-	::WriteFile( handle_, buf_, bPos_, &dummy, NULL );
+	// After an error the rest is dropped, Close() reports it.
+	if( bPos_ && !err_ )
+	{
+		DWORD written = 0;
+		if( !::WriteFile( handle_, buf_, (DWORD)bPos_, &written, NULL ) )
+		{
+			err_ = ::GetLastError();
+			if( !err_ ) err_ = ERROR_WRITE_FAULT;
+		}
+		else if( written != bPos_ )
+			err_ = ERROR_DISK_FULL;
+	}
 	bPos_ = 0;
 }
 
@@ -273,17 +284,22 @@ bool FileW::Open( const TCHAR* fname, bool creat )
 	}
 
 	bPos_ = 0;
+	err_ = 0;
 	return true;
 }
 
-void FileW::Close()
+bool FileW::Close()
 {
 	if( handle_ != INVALID_HANDLE_VALUE )
 	{
 		Flush();
-		::CloseHandle( handle_ );
+		if( !::CloseHandle( handle_ ) && !err_ )
+			err_ = ::GetLastError();
 		handle_ = INVALID_HANDLE_VALUE;
 	}
+	if( err_ )
+		::SetLastError( err_ );
+	return err_ == 0;
 }
 
 void FileW::Write( const void* dat, size_t siz )

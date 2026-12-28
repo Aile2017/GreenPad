@@ -83,8 +83,11 @@ public:
 	//@{ open //@}
 	bool Open( const TCHAR* fname, bool creat=true );
 
-	//@{ close //@}
-	void Close();
+	//@{
+	//	close
+	//	@return false if any write since Open() failed (see GetLastError())
+	//@}
+	bool Close();
 
 	//@{ write //@}
 	void Write( const void* buf, size_t siz );
@@ -113,6 +116,7 @@ private:
 	HANDLE       handle_;
 	uchar* const buf_;
 	size_t       bPos_;
+	DWORD        err_; // first write error since Open()
 
 private:
 

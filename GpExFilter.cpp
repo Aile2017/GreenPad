@@ -415,7 +415,16 @@ void GreenPadWnd::on_exfilter()
 		}
 		if (p > start)
 			tf.WriteLine(start, p - start, true);
-		tf.Close();
+		if (!tf.Close()) {
+			// Incomplete input would give a wrong result
+			String msg = tmpIn;
+			msg += TEXT("\n\nError #");
+			msg += SInt2Str(GetLastError()).c_str();
+			DeleteFile(tmpIn);
+			if (!hadSelection) edit_.getCursor().MoveCur(origCurPos, false);
+			MsgBox(msg.c_str(), RzsString(IDS_SAVEERROR).c_str(), MB_OK | MB_ICONERROR);
+			return;
+		}
 	}
 
 	// --- Create pipes ---

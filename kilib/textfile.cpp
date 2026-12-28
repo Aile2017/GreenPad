@@ -4094,9 +4094,9 @@ TextFileW::~TextFileW()
 	Close();
 }
 
-void TextFileW::Close()
+bool TextFileW::Close()
 {
-	fp_.Close();
+	return fp_.Close();
 }
 
 void TextFileW::WriteLine( const unicode* buf, size_t siz, bool lastline )
