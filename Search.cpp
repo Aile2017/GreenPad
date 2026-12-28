@@ -92,7 +92,7 @@ void SearchManager::on_init()
 		wchar_t ver[64];
 		if( PcreSearch::GetVersionStr( ver, countof(ver) ) )
 		{
-			wchar_t cap[256];
+			wchar_t cap[160]; // newcap must also hold the version
 			GetItemText( IDC_REGEXP, countof(cap), cap );
 			wchar_t newcap[256];
 			::wsprintfW( newcap, L"%s (PCRE2 %s)", cap, ver );
@@ -520,13 +520,13 @@ bool SearchManager::FindPrevFromImpl( DPos s, DPos* beg, DPos* end )
 // \0 = full match, \1-\9 = capture groups.
 // \\ = literal backslash.
 // If out is NULL, only computes and returns the expanded length.
-static ulong DoExpandRepl(
+static size_t DoExpandRepl(
 	const unicode* repl, ulong replLen,
 	const unicode* line,
 	Searchable* searcher,
 	unicode* out )
 {
-	ulong outLen = 0;
+	size_t outLen = 0;
 	for( ulong i = 0; i < replLen; i++ )
 	{
 		if( repl[i] == L'\\' && i + 1 < replLen )
@@ -570,6 +570,27 @@ static ulong DoExpandRepl(
 	return outLen;
 }
 
+// Returns the expanded text, or NULL if it is too large.
+// Release it with mem().DeAlloc( p, (*outLen+1)*sizeof(unicode) ).
+static unicode* ExpandRepl(
+	const unicode* repl, ulong replLen,
+	const unicode* line, Searchable* searcher, ulong* outLen )
+{
+	const size_t len = DoExpandRepl( repl, replLen, line, searcher, NULL );
+	unicode* out = NULL;
+	if( len < 0x3fffffff )
+		out = (unicode*)mem().Alloc( (len+1) * sizeof(unicode) );
+	if( !out )
+	{
+		::MessageBox( ::GetActiveWindow(), TEXT("Not enough memory. Nothing was replaced."), NULL, MB_OK|MB_ICONERROR );
+		return NULL;
+	}
+	DoExpandRepl( repl, replLen, line, searcher, out );
+	out[len] = L'\0';
+	*outLen = (ulong)len;
+	return out;
+}
+
 void SearchManager::ReplaceImpl()
 {
 	// Get cursor position
@@ -590,10 +611,12 @@ void SearchManager::ReplaceImpl()
 			unicode* ustr;
 			if( bRegExp_ )
 			{
-				ulen = DoExpandRepl( replPat, replPatLen, line, searcher_, NULL );
-				ustr = (unicode*)ki::TS.alloc( (ulen+1) * sizeof(unicode) );
-				DoExpandRepl( replPat, replPatLen, line, searcher_, ustr );
-				ustr[ulen] = L'\0';
+				ustr = ExpandRepl( replPat, replPatLen, line, searcher_, &ulen );
+				if( !ustr )
+				{
+					replStr_.FreeWCMem( replPat );
+					return;
+				}
 			}
 			else
 			{
@@ -605,7 +628,7 @@ void SearchManager::ReplaceImpl()
 			edit_.getDoc().Execute( doc::Replace(b, e, ustr, ulen) );
 
 			if( bRegExp_ )
-				ki::TS.freelast( ustr, (ulen+1) * sizeof(unicode) );
+				mem().DeAlloc( ustr, (ulen+1) * sizeof(unicode) );
 			replStr_.FreeWCMem( replPat );
 
 			if( FindNextFromImpl( DPos(b.tl,b.ad+ulen), &b, &e ) )
@@ -668,12 +691,15 @@ void SearchManager::ReplaceAllImpl()
 		if( bRegExp_ )
 		{
 			const unicode* line = edit_.getDoc().tl(b.tl);
-			ulong expLen = DoExpandRepl( replPat, replPatLen, line, searcher_, NULL );
-			unicode* expBuf = (unicode*)ki::TS.alloc( (expLen+1) * sizeof(unicode) );
-			DoExpandRepl( replPat, replPatLen, line, searcher_, expBuf );
-			expBuf[expLen] = L'\0';
-			mcr.Add( new doc::Replace(b, e, expBuf, expLen) );
-			ki::TS.freelast( expBuf, (expLen+1) * sizeof(unicode) );
+			ulong expLen;
+			unicode* expBuf = ExpandRepl( replPat, replPatLen, line, searcher_, &expLen );
+			if( !expBuf )
+			{
+				replStr_.FreeWCMem( replPat );
+				return;
+			}
+			// The command runs later: it must own the text.
+			mcr.Add( new doc::Replace(b, e, expBuf, expLen, /*del=*/true) );
 			dif -= e.ad - b.ad - (int)expLen;
 			lastExpandedLen = expLen;
 		}

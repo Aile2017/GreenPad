@@ -206,7 +206,7 @@ struct VConfig
 	//@{Tab width setting //@}
 	void SetTabStep( int tab )
 	{
-		tabstep = Max( 1, tab );
+		tabstep = (uchar)Clamp( 1, tab, 255 );
 	}
 };
 

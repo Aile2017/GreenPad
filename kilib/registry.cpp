@@ -100,18 +100,18 @@ String IniFile::GetStrinSect( const TCHAR* key, const TCHAR* sect, const TCHAR *
 	TCHAR* x;
 	for(;;)
 	{
-		x = (TCHAR*)TS.alloc( l );
+		x = (TCHAR*)TS.alloc( l*sizeof(TCHAR) );
 		if( !x ) return str;
 		*x = TEXT('\0');
 		s = ::GetPrivateProfileString( sect, key, defval, x, l, iniName_ );
 		if( s < l-1 )
 			break;
 
-		TS.freelast( x, l );
+		TS.freelast( x, l*sizeof(TCHAR) );
 		l <<= 1;
 	}
 	str = String(x , s);
-	TS.freelast( x, l );
+	TS.freelast( x, l*sizeof(TCHAR) );
 	return str;
 }
 

@@ -163,12 +163,13 @@ private:
 		for( size_t i=0; i < Min((size_t)item_count, hist_len) ; i++ )
 		{
 			LPARAM txtlen = SendMsgToItem(idc_cbb, CB_GETLBTEXTLEN, i, 0);
-			TCHAR *txt = (TCHAR *)ki::TS.alloc( txtlen+1 );
+			if( txtlen < 0 ) continue; // CB_ERR
+			TCHAR *txt = (TCHAR *)ki::TS.alloc( (txtlen+1)*sizeof(TCHAR) );
 			if( txt )
 			{
 				SendMsgToItem(idc_cbb, CB_GETLBTEXT, i, (LPARAM)txt);
 				hist[i] = txt; // save
-				ki::TS.freelast( txt, txtlen+1 );
+				ki::TS.freelast( txt, (txtlen+1)*sizeof(TCHAR) );
 			}
 		}
 	}

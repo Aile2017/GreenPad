@@ -121,78 +121,92 @@ PcreSearch::~PcreSearch()
 
 //=========================================================================
 
+static inline bool isHigh( unicode c ) { return 0xD800<=c && c<=0xDBFF; }
+static inline bool isLow ( unicode c ) { return 0xDC00<=c && c<=0xDFFF; }
+
+// Index of the first unpaired surrogate at or after i, or len
+static ulong FindLoneSurrogate( const unicode* str, ulong len, ulong i )
+{
+	for( ; i<len; ++i )
+		if( isHigh(str[i]) && i+1<len && isLow(str[i+1]) )
+			++i;
+		else if( isHigh(str[i]) || isLow(str[i]) )
+			break;
+	return i;
+}
+
 bool PcreSearch::Search(
 	const unicode* str, ulong len, ulong stt, ulong* mbg, ulong* med )
 {
-	if( !valid_ )
+	last_rc_ = 0;
+	if( !valid_ || stt > len )
 		return false;
 
-	pcre2_code_16*       re    = (pcre2_code_16*)re_;
-	pcre2_match_data_16* mdata = (pcre2_match_data_16*)mdata_;
+	// PCRE2 refuses the whole line if it has an unpaired surrogate.
+	// Search a copy with U+FFFD instead: the positions are the same.
+	ulong bad = FindLoneSurrogate( str, len, 0 );
+	if( bad == len )
+		return SearchValid( str, len, stt, mbg, med );
 
+	unicode* copy = (unicode*)malloc( len * sizeof(unicode) );
+	if( !copy )
+		return false;
+	memmove( copy, str, len * sizeof(unicode) );
+	for( ; bad<len; bad=FindLoneSurrogate( str, len, bad+1 ) )
+		copy[bad] = 0xFFFD;
+	const bool found = SearchValid( copy, len, stt, mbg, med );
+	free( copy );
+	return found;
+}
+
+// Match at or after pos. str must be valid UTF-16.
+bool PcreSearch::Match( const unicode* str, ulong len, ulong pos,
+	bool anchored, ulong* mbg, ulong* med )
+{
+	const int rc = s_match(
+		(pcre2_code_16*)re_,
+		(PCRE2_SPTR16)str, (PCRE2_SIZE)len,
+		(PCRE2_SIZE)pos,
+		PCRE2_NO_UTF_CHECK | (anchored ? PCRE2_ANCHORED : 0),
+		(pcre2_match_data_16*)mdata_,
+		NULL );
+	if( rc < 0 )
+		return false;
+
+	// \K inside a lookaround can put the start after the end.
+	const PCRE2_SIZE* ov = s_ovector( (pcre2_match_data_16*)mdata_ );
+	if( ov[0] > ov[1] || ov[1] > len )
+		return false;
+	last_rc_ = (ulong)rc;
+	*mbg = (ulong)ov[0];
+	*med = (ulong)ov[1];
+	return true;
+}
+
+bool PcreSearch::SearchValid(
+	const unicode* str, ulong len, ulong stt, ulong* mbg, ulong* med )
+{
+	#define MIDPAIR(i) ( 0<(i) && (i)<len && isLow(str[i]) )
 	if( down_ )
 	{
 		// Forward: find first match at or after stt
-		int rc = s_match(
-			re,
-			(PCRE2_SPTR16)str, (PCRE2_SIZE)len,
-			(PCRE2_SIZE)stt,
-			0,
-			mdata,
-			NULL );
+		if( MIDPAIR(stt) )
+			++stt;
+		return Match( str, len, stt, false, mbg, med );
+	}
 
-		if( rc < 0 )
+	// Reverse: find the last match starting at or before stt.
+	// One forward search tells quickly whether there is any.
+	if( !Match( str, len, 0, false, mbg, med ) || *mbg > stt )
+		return false;
+	for( ulong pos=stt; ; --pos )
+	{
+		if( !MIDPAIR(pos) && Match( str, len, pos, true, mbg, med ) && *mbg <= stt )
+			return true;
+		if( pos == 0 )
 			return false;
-
-		PCRE2_SIZE* ov = s_ovector( mdata );
-		last_rc_ = (ulong)rc;
-		*mbg = (ulong)ov[0];
-		*med = (ulong)ov[1];
-		return true;
 	}
-
-	// Reverse: find last non-empty match starting at or before stt
-	ulong      last_mbg = 0;
-	ulong      last_med = 0;
-	bool       found    = false;
-	PCRE2_SIZE pos      = 0;
-
-	while( pos <= (PCRE2_SIZE)stt )
-	{
-		int rc = s_match(
-			re,
-			(PCRE2_SPTR16)str, (PCRE2_SIZE)len,
-			pos,
-			0,
-			mdata,
-			NULL );
-
-		if( rc < 0 )
-			break;
-
-		PCRE2_SIZE* ov = s_ovector( mdata );
-		if( ov[0] > (PCRE2_SIZE)stt )
-			break;
-
-		last_mbg = (ulong)ov[0];
-		last_med = (ulong)ov[1];
-		found    = true;
-
-		// Keep overlaps for reverse search, like forward search does.
-		// Move from the previous match start by one code unit.
-		// For zero-length matches, force a single-step advance.
-		if( ov[0] == ov[1] )
-			pos = pos + 1;
-		else
-			pos = ov[0] + 1;
-	}
-
-	if( found )
-	{
-		*mbg = last_mbg;
-		*med = last_med;
-	}
-	return found;
+	#undef MIDPAIR
 }
 
 

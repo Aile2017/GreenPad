@@ -874,7 +874,7 @@ private:
 
 		// Build filename: name.ext
 		TCHAR fname[MAX_PATH];
-		my_lstrcpys(fname, countof(fname), dlg.name);
+		my_lstrcpys(fname, countof(fname)-4, dlg.name); // Leave room for .ext
 		lstrcat(fname, TEXT("."));
 		lstrcat(fname, defExt);
 
@@ -1291,7 +1291,7 @@ void ConfigManager::LoadIni()
 	sharedConfigMode_ = ini_.SetSectionAsUserNameIfNotShared( s_sharedConfigSection );
 
 	// Common settings
-	zoom_      = (short)ini_.GetInt( TEXT("Zoom"), 100 );
+	zoom_      = (short)Clamp( 0, ini_.GetInt( TEXT("Zoom"), 100 ), 990 );
 	undoLimit_ = ini_.GetInt( TEXT("UndoLimit"), -1 );
 	txtFilter_ = ini_.GetStr( TEXT("TxtFilter"),
 		TEXT("*.txt;*.htm;*.html;*.css;*.js;*.d;*.c;*.cpp;*.cc;*.cxx;*.h;*.hpp;*.php;*.php3;*.ini;*.log;*.inf") );
@@ -1368,6 +1368,8 @@ void ConfigManager::LoadIni()
 		newfileCharset_ = ::GetACP();
 	newfileDoctype_ = ini_.GetStr( TEXT("NewfileDoctype"), RzsString( IDS_DEFAULT ).c_str() );
 	newfileLB_      = (lbcode) ini_.GetInt( TEXT("NewfileLB"), CRLF );
+	if( (UINT)newfileLB_ > (UINT)CRLF )
+		newfileLB_ = CRLF; // It is used as an array index
 
 	// EOL symbols (hidden ini parameters; default U+2193 ↓ for all)
 	// Values are specified as "U+XXXX" (1-4 hex digits), e.g. EolSymLF=U+2193

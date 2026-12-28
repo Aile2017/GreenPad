@@ -24,6 +24,10 @@ public:
 private:
 	bool Search( const unicode* str, ulong len, ulong stt,
 		ulong* mbg, ulong* med ) override;
+	bool SearchValid( const unicode* str, ulong len, ulong stt,
+		ulong* mbg, ulong* med );
+	bool Match( const unicode* str, ulong len, ulong pos,
+		bool anchored, ulong* mbg, ulong* med );
 
 private:
 	void*  re_;      // pcre2_code_16*

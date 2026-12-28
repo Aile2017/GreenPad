@@ -338,7 +338,9 @@ struct ki::TextFileRPimpl : public TmpObject
 
 struct rBasicUTF : public ki::TextFileRPimpl
 {
-	inline rBasicUTF() {}
+	inline rBasicUTF() : pend_(0), hasPend_(false) {}
+	unicode pend_;  // Read ahead of the next block, see ReadBuf()
+	bool hasPend_;
 	virtual unicode PeekC() = 0;
 	inline unicode GetC() {unicode ch=PeekC(); Skip(); return ch;}
 	virtual void Skip() = 0;
@@ -381,17 +383,25 @@ struct rBasicUTF : public ki::TextFileRPimpl
 		// read until line break occurs
 		unicode *w=buf, *e=buf+siz-1;
 
-		while( !Eof() )
+		while( hasPend_ || !Eof() )
 		{
-			*w = GetC();
+			if( hasPend_ )
+				*w = pend_, hasPend_ = false;
+			else
+				*w = GetC();
 
 			if( ++w==e )
 				break;
 		}
 
 		// If the end of the buffer contains half a DOS CRLF
-		if( buf<w && *(w-1)==L'\r' && !Eof() && PeekC()==L'\n' )
-			Skip();
+		// PeekC() changes the state of some decoders, so read the character
+		// once and keep it for the next call if it is not the LF.
+		if( buf<w && *(w-1)==L'\r' && !Eof() )
+		{
+			pend_ = GetC();
+			hasPend_ = pend_ != L'\n';
+		}
 
 		// Number of characters read
 		return w-buf;
@@ -836,7 +846,7 @@ namespace
 	0x0000, 0x00C0, 0x0250, 0x0370, 0x0530, 0x3040, 0x30A0, 0xFF60};
 
 	static int SCSU_start[8]={0x0000,0x0080,0x0100,0x0300,0x2000,0x2080,0x2100,0x3000},
-	           SCSU_slide[8]={0x0080,0x00C0,0x0400,0x0600,0x0900,0x3040,0x30A0,0xFF00};
+	           SCSU_slide_init[8]={0x0080,0x00C0,0x0400,0x0600,0x0900,0x3040,0x30A0,0xFF00};
 }
 struct rSCSU A_FINAL: public rBasicUTF
 {
@@ -849,6 +859,8 @@ struct rSCSU A_FINAL: public rBasicUTF
 		, c( 0 )
 		, d( 0 )
 		{
+			for( size_t i=0; i<countof(SCSU_slide); ++i )
+				SCSU_slide[i] = SCSU_slide_init[i];
 			// Skip 0E FE FF BOM if needed!
 			fb += GetAfterBOM(fb, fe, "\x0e\xfe\xff", 3);
 		}
@@ -857,6 +869,7 @@ struct rSCSU A_FINAL: public rBasicUTF
 	size_t skip;
 	uchar active, mode;
 	uchar c, d;
+	int SCSU_slide[8]; // Dynamic windows of this file
 
 	void Skip() override { fb+=skip; skip=0; }
 	bool Eof() override { return fb>=fe; }
@@ -2177,7 +2190,13 @@ int TextFileR::MLangAutoDetection( const uchar* ptr, size_t siz )
 	{
 		int detectEncCount = 5;
 		DetectEncodingInfo detectEnc[5];
-		lang->DetectInputCodepage(MLDETECTCP_DBCS, 0, (char *)(ptr), reinterpret_cast<INT*>(&siz), detectEnc, &detectEncCount); // Ugly C-cast here
+		mem00( detectEnc, sizeof(detectEnc) );
+		HRESULT hr = lang->DetectInputCodepage(MLDETECTCP_DBCS, 0, (char *)(ptr), reinterpret_cast<INT*>(&siz), detectEnc, &detectEncCount); // Ugly C-cast here
+		if( FAILED(hr) || detectEncCount < 1 )
+		{	// No result
+			lang->Release();
+			return 0;
+		}
 
 	# ifdef MLANG_DEBUG
 		TCHAR otmp[1024];
@@ -2308,8 +2327,8 @@ int TextFileR::chardetAutoDetection( const uchar* ptr, size_t siz )
 				break;
 			}
 		}
-		api.destroy(pdet);
 	}
+	api.destroy(pdet);
 
 	// Spetial GB18030 check!
 	if( cs == GB18030 && !::IsValidCodePage(GB18030) )

@@ -223,6 +223,7 @@ private:
 	bool    hasLazy_;
 	bool    isHeadType_;
 	bool    isTailType_;
+	int     nest_;
 	RegNode *root_;
 
 	RegLexer lex_;
@@ -237,18 +238,40 @@ private:
 //@}
 //=========================================================================
 
-namespace { static int tmp; }
+namespace {
+	// The parser is recursive: keep the stack use small.
+	enum { MAX_PATTERN = 4096, MAX_NEST = 200 };
+
+	// Is the last character an unescaped '$'?
+	static bool endsWithDollar( const unicode* pat )
+	{
+		int n = my_lstrlenW(pat);
+		if( n==0 || pat[n-1]!=L'$' )
+			return false;
+		int esc = 0;
+		for( int i=n-2; i>=0 && pat[i]==L'\\'; --i )
+			++esc;
+		return (esc&1) == 0;
+	}
+}
 
 inline RegParser::RegParser( const unicode* pat )
 	: err_       ( false )
 	, hasLazy_   ( false )
 	, isHeadType_( *pat==L'^' )
-	, isTailType_( (tmp=my_lstrlenW(pat), tmp && pat[tmp-1]==L'$') )
+	, isTailType_( endsWithDollar(pat) )
+	, nest_      ( 0 )
 	, lex_(
 		(isHeadType_ ? pat+1 : pat),
 		(my_lstrlenW(pat) - (isHeadType_ ? 1 : 0)
 		                  - (isTailType_ ? 1 : 0)) )
 {
+	if( my_lstrlenW(pat) > MAX_PATTERN )
+	{
+		err_  = true;
+		root_ = make_empty_leaf();
+		return;
+	}
 	eat_token();
 	root_ = expr();
 }
@@ -354,7 +377,15 @@ RegNode* RegParser::primary()
 		break;
 	case R_Lbr:
 		eat_token();
+		if( nest_ >= MAX_NEST )
+		{
+			node = make_empty_leaf();
+			err_ = true;
+			break;
+		}
+		++nest_;
 		node = expr();
+		--nest_;
 		if( nextToken_ == R_Rbr )
 			eat_token();
 		else
@@ -511,11 +542,8 @@ public:
 
 private:
 	// Matching process
-	int dfa_match( const wchar_t* str, int len, bool caseS );
-
-	struct st_ele { int st, ps; };
-	void push(storage<st_ele>& stack, int curSt, int pos);
-	st_ele pop(storage<st_ele>& stack);
+	void NewStep();
+	bool AddState( int s, storage<RegTrans*>& list, bool stopAtFinal );
 
 private:
 	void add_transition( int from, wchar_t ch, int to );
@@ -528,14 +556,20 @@ private:
 	RegParser      parser;
 	storage<RegTrans*> st;
 	int      start, final;
+
+	storage<RegTrans*> lst0_, lst1_, stack_; // work area of match()
+	storage<uint>      mark_; // mark_[s]==gen_: s is already in the list
+	uint               gen_;
 };
 
 RegNFA::RegNFA( const wchar_t* pat )
 	: parser( pat ), st (16)
+	, lst0_ (16), lst1_ (16), stack_ (16), mark_ (16), gen_ (0)
 {
 	start = gen_state();
 	final = gen_state();
 	gen_nfa( start, parser.root(), final );
+	while( mark_.size() < st.size() && mark_.Add( 0 ) );
 }
 
 inline RegNFA::~RegNFA()
@@ -664,128 +698,95 @@ void RegNFA::gen_nfa( int entry, RegNode* t, int exit )
 //@}
 //=========================================================================
 
-void RegNFA::push(storage<st_ele>& stack, int curSt, int pos)
-{
-	// ε Infinite loop prevention measures. Don't go back to the same situation...
-	for( int i=stack.size()-1; i>=0; --i )
-		if( stack[i].ps != pos )
-			break;
-		else if( stack[i].st == curSt )
-			return;
+// All the ways to match are followed together, one character at a time, and
+// each state is visited only once per position. The time is therefore
+// proportional to len * (number of states), also for patterns like (a*)*b.
 
-	st_ele nw = {curSt,pos};
-	stack.Add( nw );
+void RegNFA::NewStep()
+{
+	if( ++gen_ == 0 )
+	{
+		for( size_t i=0; i<mark_.size(); ++i )
+			mark_[i] = 0;
+		gen_ = 1;
+	}
 }
 
-RegNFA::st_ele RegNFA::pop(storage<st_ele>& stack)
+// Append to list the character transitions that can be reached from state s,
+// in order of preference. Returns true if the final state is reached.
+bool RegNFA::AddState( int s, storage<RegTrans*>& list, bool stopAtFinal )
 {
-	st_ele se = stack[stack.size()-1];
-	stack.ForceSize( stack.size()-1 );
-	return se;
+	bool reached = false;
+	stack_.ForceSize( 0 );
+	for(;;)
+	{
+		if( mark_[s] != gen_ )
+		{
+			mark_[s] = gen_;
+			if( s == final )
+			{
+				reached = true;
+				if( stopAtFinal )
+					return true;
+			}
+			// The first transition added to the state is popped first.
+			for( RegTrans* tr=st[s]; tr!=NULL; tr=tr->next.get() )
+				stack_.Add( tr );
+		}
+		for(;;)
+		{
+			if( stack_.size() == 0 )
+				return reached;
+			RegTrans* tr = stack_[stack_.size()-1];
+			stack_.ForceSize( stack_.size()-1 );
+			if( tr->type == RegTrans::Epsilon )
+			{
+				s = tr->to;
+				break;
+			}
+			list.Add( tr );
+		}
+	}
 }
 
 // needEnd: only a match that reaches the end of str is acceptable
 // (pattern anchored with '$', or a full-string match is required).
 int RegNFA::match( const wchar_t* str, int len, bool caseS, bool needEnd )
 {
-	if( parser.err() )
+	if( parser.err() || mark_.size() < st.size() )
 		return -1; // I can't match it because it's in an error state.
-	//if( st.size() <= 31 )
-	//	return dfa_match(str,len,caseS); // Maybe use DFA if the number of states is small
 
-	if( parser.hasLazy() )
-	{
-		// Non-greedy pattern: transitions are explored in preference order,
-		// so the first acceptable match found is the right one.
-		storage<st_ele> stack(16);
-		push(stack, start, 0);
-		while( stack.size() > 0 )
-		{
-			st_ele se = pop(stack);
-			if( se.st == final && (!needEnd || se.ps == len) )
-				return se.ps;
-			for( RegTrans* tr=st[se.st]; tr!=NULL; tr=tr->next.get() )
-			{
-				if( tr->type == RegTrans::Epsilon )
-					push(stack, tr->to, se.ps);
-				else if( se.ps<len && tr->match( str[se.ps], caseS ) )
-					push(stack, tr->to, se.ps+1);
-			}
-		}
-		return -1;
-	}
-
-	// Greedy only: the longest match
+	// Greedy only: the longest match.
+	// Non-greedy: the first acceptable match in order of preference, so
+	// everything less preferred is dropped once there is a match.
+	const bool lazy = parser.hasLazy();
+	storage<RegTrans*> *cur = &lst0_, *nxt = &lst1_;
 	int matchpos = -1;
 
-	storage<st_ele> stack(16);
-	push(stack, start, 0);
-	while( stack.size() > 0 )
+	NewStep();
+	cur->ForceSize( 0 );
+	bool ok = !needEnd || len == 0;
+	if( AddState( start, *cur, lazy && ok ) && ok )
+		matchpos = 0;
+
+	for( int pos=0; pos<len && cur->size()>0; ++pos )
 	{
-		// pop from stack
-		st_ele se = pop(stack);
-		int curSt = se.st;
-		int   pos = se.ps;
-
-		// Record if the match is successful
-		if( curSt == final ) // 1==end state
-			if( matchpos < pos )
-				matchpos = pos;
-
-		// Explore further transitions
-		if( matchpos < len )
+		NewStep();
+		nxt->ForceSize( 0 );
+		ok = !needEnd || pos+1 == len;
+		for( size_t i=0; i<cur->size(); ++i )
 		{
-			for( RegTrans* tr=st[curSt]; tr!=NULL; tr=tr->next.get() )
+			const RegTrans* tr = (*cur)[i];
+			if( tr->match( str[pos], caseS )
+			 && AddState( tr->to, *nxt, lazy && ok ) && ok )
 			{
-				if( tr->type == RegTrans::Epsilon )
-					push(stack, tr->to, pos);
-				else if( pos<len && tr->match( str[pos], caseS ) )
-					push(stack, tr->to, pos+1);
+				matchpos = pos+1;
+				if( lazy )
+					break;
 			}
 		}
+		storage<RegTrans*>* t = cur; cur = nxt; nxt = t;
 	}
-
-	return matchpos;
-}
-
-int RegNFA::dfa_match( const wchar_t* str, int len, bool caseS )
-{
-	int matchpos = -1;
-
-	unsigned int StateSet = (1<<start);
-	for(int pos=0; StateSet; ++pos)
-	{
-		// ε-closure
-		for(uint DifSS=StateSet; DifSS;)
-		{
-			unsigned int NewSS = 0;
-			for(int s=0; (1u<<s)<=DifSS; ++s)
-				if( (1u<<s) & DifSS )
-					for( RegTrans* tr=st[s]; tr!=NULL; tr=tr->next.get() )
-						if( tr->type == RegTrans::Epsilon )
-						 NewSS |= 1u << tr->to;
-			DifSS = (NewSS|StateSet) ^ StateSet;
-			StateSet |= NewSS;
-		}
-
-		// Determine whether the acceptance state is included.
-		if( StateSet & (1<<final) )
-			matchpos = pos;
-
-		// reached the end of the string
-		if( pos == len )
-			break;
-
-		// transition
-		unsigned int NewSS = 0;
-		for(int s=0; (1u<<s)<=StateSet; ++s)
-			if( (1u<<s) & StateSet )
-				for( RegTrans* tr=st[s]; tr!=NULL; tr=tr->next.get() )
-					if( tr->type!=RegTrans::Epsilon && tr->match(str[pos], caseS) )
-					 NewSS |= 1u << tr->to;
-		StateSet = NewSS;
-	}
-
 	return matchpos;
 }
 
@@ -822,7 +823,7 @@ RSearch::~RSearch()
 bool RSearch::Search(
 	const unicode* str, ulong len, ulong stt, ulong* mbg, ulong* med )
 {
-	if( down_ && re_->isHeadType() && stt>0 )
+	if( stt > len || (down_ && re_->isHeadType() && stt>0) )
 		return false;
 
 	const int d = (down_ ? 1 : -1);

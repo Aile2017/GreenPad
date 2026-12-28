@@ -119,7 +119,7 @@ public:
 	int Search( const unicode* str, int strlen )
 	{
 		if( !key_ ) return -1;
-		for( int i=strlen-keylen_-1, j, e, t; i>=0; i-=(t>j?t-j:1) )
+		for( int i=strlen-keylen_, j, e, t; i>=0; i-=(t>j?t-j:1) )
 		{
 			for( j=0, e=keylen_; j<e; ++j )
 				if( ComparisonPolicy::not_equal( key_[j], str[i+j] ) )
@@ -190,7 +190,7 @@ private:
 	bool Search(
 		const unicode* str, ulong len, ulong stt, ulong* mbg, ulong* med ) override
 	{
-		int n = s_.Search( str, stt+s_.keylen() );
+		int n = s_.Search( str, (int)Min( (size_t)stt+s_.keylen(), (size_t)len ) );
 		if( n < 0 )
 			return false;
 		*mbg = n;

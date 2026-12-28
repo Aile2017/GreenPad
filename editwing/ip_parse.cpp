@@ -182,6 +182,7 @@ struct Keyword
 
 	static Keyword *New(Arena *ar,  const unicode *s, size_t ll )
 	{
+		if( ll > 0x7fff ) return NULL; // len is an ushort
 		ushort l = static_cast<ushort>(ll);
 		Keyword *x = reinterpret_cast<Keyword *>( ar->alloc( (sizeof(Keyword) + l * sizeof(unicode)) ) );
 		if( x )
@@ -282,7 +283,7 @@ public:
 		ulong ans=0;
 		for( sym=sXXX, mlen=1; ans<len; ++ans )
 		{
-			if( map_[str[ans]] )
+			if( str[ans]<countof(map_) && map_[str[ans]] )
 			{
 				for( int i=2; i>=0; --i )
 				{
@@ -359,6 +360,8 @@ public:
 		BYTE *buf = NULL;
 		if(count != 0)
 			buf = (BYTE*)malloc(count);
+		if( !buf )
+			count = 0;
 
 		BYTE *obuf = ar.sta;
 		ar = Arena(buf, count);
@@ -384,7 +387,9 @@ public:
 	void AddKeyword( const unicode* str, size_t len )
 	{
 		// Data registration
-		ushort x = (ushort)((BYTE*)Keyword::New(&ar, str,len) - ar.sta);
+		Keyword *k = Keyword::New(&ar, str,len);
+		if( !k ) return; // Too long, or no more room
+		ushort x = (ushort)((BYTE*)k - ar.sta);
 		int      h = hash(str,len);
 
 		if( backet_[h] == 0 )
@@ -746,7 +751,7 @@ void Document::SetKeyword( const unicode* defbuf, size_t siz )
 		// 1st line: Flag
 		//   case? q1? q2? esc?
 		r.getLine();
-		for( size_t i=0; i<len; ++i )
+		for( size_t i=0; i<Min(len, countof(flags)); ++i )
 			flags[i] = (str[i]==L'1');
 
 		// 2nd to 4th lines
@@ -761,7 +766,7 @@ void Document::SetKeyword( const unicode* defbuf, size_t siz )
 
 	if( taglen[2] )
 	{// Copy single line comment string (LB) in a convenient buffer.
-		size_t cstrlen=Min(taglen[2], countof(CommentStr_));
+		size_t cstrlen=Min(taglen[2], countof(CommentStr_)-1);
 		memmove(CommentStr_, tags[2], cstrlen*sizeof(*CommentStr_));
 		CommentStr_[cstrlen]='\0'; // be sure to NULL terminate
 	}
@@ -792,21 +797,11 @@ void Document::SetKeyword( const unicode* defbuf, size_t siz )
 	if( siz > 0 && !r.isEmpty() )
 	{
 		// calculate the necessary memory for the keyword list.
-		const unicode *b = str;
-		size_t n = siz - (str - defbuf), totsz = 0;
-		while( n-- )
-		{
-			enum { align = sizeof(void*) -1 };
-			++b;
-			if( *b == '\n' )
-			{
-				if( n && b[1] == '\n' || b[1] == '\r' )
-					continue; // Skip extra empty lines
-				totsz = (totsz + align + sizeof(Keyword)) & ~(size_t)align;
-			}
-			else
-				totsz += 2;
-		}
+		// Upper bound: header and alignment for each line, CR or LF.
+		enum { perline = sizeof(Keyword) + 2*sizeof(void*) };
+		size_t totsz = perline;
+		for( const unicode *b=str, *be=defbuf+siz; b<be; ++b )
+			totsz += (*b==L'\r' || *b==L'\n') ? perline : sizeof(unicode);
 
 		parser_->SetKeywordArenaSize( totsz );
 		// 5th line onwards: Keyword list

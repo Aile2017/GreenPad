@@ -256,7 +256,7 @@ inline void GpStBar::SetCsText( const TCHAR* str )
 inline void GpStBar::SetDocTypeText( const TCHAR* str )
 {
 	if( str )
-		my_lstrkpy( dt_buf_, str );
+		my_lstrcpys( dt_buf_, countof(dt_buf_), str );
 	else
 		dt_buf_[0] = TEXT('\0');
 	SetText( dt_buf_, DT_PART );
@@ -1503,7 +1503,7 @@ void GreenPadWnd::on_datetime()
 {
 	String g = cfg_.dateFormat();
 
-	TCHAR buf[255], tmp[255]=TEXT("");
+	TCHAR buf[255]=TEXT(""), tmp[255]=TEXT("");
 	const TCHAR *lpFormat = g.len()?const_cast<TCHAR*>(g.c_str()):TEXT("HH:mm yyyy/MM/dd");
 
 	::GetTimeFormat
