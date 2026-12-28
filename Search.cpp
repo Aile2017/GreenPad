@@ -5,6 +5,7 @@
 #include "NSearch.h"
 #include "RSearch.h"
 #include "PcreSearch.h"
+#include "LangManager.h"
 
 using namespace ki;
 using namespace editwing;
@@ -711,7 +712,7 @@ void SearchManager::ReplaceAllImpl()
 	}
 
 	TCHAR str[256+INT_DIGITS+1];
-	::wsprintf( str, RzsString(IDS_REPLACEALLDONE).c_str(), mcr.size() );
+	LangManager::Format( str, countof(str), RzsString(IDS_REPLACEALLDONE).c_str(), (int)mcr.size() );
 	MsgBox( str, RzsString(IDS_APPNAME).c_str(), MB_ICONINFORMATION );
 
 	replStr_.FreeWCMem( replPat );

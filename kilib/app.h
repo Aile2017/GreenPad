@@ -134,7 +134,8 @@ public:
 	//@{ instance handle //@}
 	HINSTANCE hinst() const { return hInst_; }
 	HINSTANCE hOle32() const { return hOle32_; }
-	bool hasSysDLL(const TCHAR *dllname) const;
+	//@{ Load a DLL from the Windows system directory only (never exe/current dir, PATH) //@}
+	static HMODULE LoadSysDLL( const TCHAR* dllname );
 	//@{ Windows version //@}
 
 	DWORD getOOSVer() const A_PURE;

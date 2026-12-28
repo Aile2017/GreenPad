@@ -608,11 +608,58 @@ const wchar_t* LangManager::DetectLocale() {
 }
 
 // ---------------------------------------------------------------------------
+// Format
+// ---------------------------------------------------------------------------
+void LangManager::Format(wchar_t* out, size_t cch, const wchar_t* fmt, const wchar_t* arg)
+{
+    if (cch == 0) return;
+    size_t o = 0;
+    while (*fmt && o + 1 < cch) {
+        if (fmt[0] == L'%' && (fmt[1] == L'd' || fmt[1] == L'u' || fmt[1] == L's')) {
+            for (const wchar_t* a = arg; *a && o + 1 < cch; ++a)
+                out[o++] = *a;
+            fmt += 2;
+        } else {
+            if (fmt[0] == L'%' && fmt[1] == L'%') ++fmt;
+            out[o++] = *fmt++;
+        }
+    }
+    out[o] = L'\0';
+}
+
+void LangManager::Format(wchar_t* out, size_t cch, const wchar_t* fmt, int arg)
+{
+    wchar_t num[16];
+    wsprintfW(num, L"%d", arg);
+    Format(out, cch, fmt, num);
+}
+
+// ---------------------------------------------------------------------------
 // AutoLoad
 // ---------------------------------------------------------------------------
+// The locale becomes part of a file name, so path characters must not pass.
+static bool IsSafeLocale(const wchar_t* s)
+{
+    for (; *s; ++s) {
+        if (!((*s >= L'A' && *s <= L'Z') || (*s >= L'a' && *s <= L'z') ||
+              (*s >= L'0' && *s <= L'9') || *s == L'-' || *s == L'_'))
+            return false;
+    }
+    return true;
+}
+
+// Load <langDir>\<loc>.lng; fails if the path does not fit in MAX_PATH.
+static bool LoadLocaleFile(const wchar_t* langDir, const wchar_t* loc)
+{
+    wchar_t path[MAX_PATH];
+    if (wcslen(langDir) + 1 + wcslen(loc) + 4 >= MAX_PATH) return false;
+    wsprintfW(path, L"%s\\%s.lng", langDir, loc);
+    return LangManager::Get().Load(path);
+}
+
 bool LangManager::AutoLoad(const wchar_t* langDir, const wchar_t* locale)
 {
-    const wchar_t* loc = (locale && locale[0]) ? locale : DetectLocale();
+    const wchar_t* loc = (locale && locale[0] && IsSafeLocale(locale)) ? locale : DetectLocale();
     if (!loc || !loc[0]) return false;
 
     // Normalize underscore separator to hyphen (ja_JP -> ja-JP) so that
@@ -628,11 +675,8 @@ bool LangManager::AutoLoad(const wchar_t* langDir, const wchar_t* locale)
         if (*p == L'_') *p = L'-';
     loc = normalized;
 
-    wchar_t path[MAX_PATH];
-
     // Try exact match: lang\ja-JP.lng
-    wsprintfW(path, L"%s\\%s.lng", langDir, loc);
-    if (Get().Load(path)) return true;
+    if (LoadLocaleFile(langDir, loc)) return true;
 
     // For 3-part BCP 47 (e.g. zh-Hans-CN), strip script subtag -> zh-CN.lng
     const wchar_t* first = wcschr(loc, L'-');
@@ -647,8 +691,7 @@ bool LangManager::AutoLoad(const wchar_t* langDir, const wchar_t* locale)
                 size_t tailLen = wcslen(second) + 1; // include null-terminator
                 memcpy(reduced + langLen, second, sizeof(wchar_t) * tailLen); // e.g. "-CN"
             }
-            wsprintfW(path, L"%s\\%s.lng", langDir, reduced);
-            if (Get().Load(path)) return true;
+            if (LoadLocaleFile(langDir, reduced)) return true;
         }
         // Language-only fallback: lang\ja.lng
         wchar_t langOnly[LOCALE_NAME_MAX_LENGTH];
@@ -656,8 +699,7 @@ bool LangManager::AutoLoad(const wchar_t* langDir, const wchar_t* locale)
         if (len > 0)
             memcpy(langOnly, loc, sizeof(wchar_t) * (size_t)len);
         langOnly[len] = L'\0';
-        wsprintfW(path, L"%s\\%s.lng", langDir, langOnly);
-        if (Get().Load(path)) return true;
+        if (LoadLocaleFile(langDir, langOnly)) return true;
     }
 
     return false;

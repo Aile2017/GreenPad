@@ -113,7 +113,7 @@ void App::InitModule( imflag what )
 {
 #ifndef NO_OLE32
 	if (hOle32_ == (HINSTANCE)(-1) && what&(OLE|COM|OLEDLL))
-		hOle32_ = hasSysDLL(TEXT("OLE32.DLL"))? ::LoadLibrary(TEXT("OLE32.DLL")): NULL;
+		hOle32_ = LoadSysDLL( TEXT("OLE32.DLL") );
 #endif
 	// Initialize if not already initialized
 	bool ret = true;
@@ -123,7 +123,7 @@ void App::InitModule( imflag what )
 		case CTL: {
 			// ::InitCommonControls();
 			if( !hInstComCtl_ )
-				hInstComCtl_ = hasSysDLL(TEXT("COMCTL32.DLL"))? ::LoadLibrary(TEXT("COMCTL32.DLL")): NULL;
+				hInstComCtl_ = LoadSysDLL( TEXT("COMCTL32.DLL") );
 			if( hInstComCtl_ )
 			{
 				void (WINAPI *dyn_InitCommonControls)(void) = ( void (WINAPI *)(void) )
@@ -150,9 +150,25 @@ void App::InitModule( imflag what )
 	// Remember what you initialized this time
 	if (ret) loadedModule_ |= what;
 }
-bool App::hasSysDLL(const TCHAR *dllname) const
+HMODULE App::LoadSysDLL( const TCHAR* dllname )
 {
-	return true;
+	// Pass the bare name, not a full path, so that the manifest still
+	// redirects COMCTL32.DLL to the side-by-side v6 assembly.
+	HMODULE h = ::LoadLibraryEx( dllname, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32 );
+	if( h || ::GetLastError() != ERROR_INVALID_PARAMETER )
+		return h;
+
+	// Vista/7 without KB2533623 does not know the flag.
+	// Reuse the module if already loaded, otherwise build the full path.
+	if( ::GetModuleHandleEx( 0, dllname, &h ) )
+		return h;
+	TCHAR path[MAX_PATH];
+	const UINT len = ::GetSystemDirectory( path, countof(path) );
+	if( len == 0 || len + 1 + my_lstrlen(dllname) >= countof(path) )
+		return NULL;
+	path[len] = TEXT('\\');
+	my_lstrcpy( path + len + 1, dllname );
+	return ::LoadLibrary( path );
 }
 void App::Exit( int code )
 {

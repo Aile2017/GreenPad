@@ -44,7 +44,15 @@ public:
     // Find and load appropriate .lng file from langDir directory.
     // locale: e.g. L"ja_JP". Pass nullptr to auto-detect.
     // Returns true if a translation file was loaded.
+    // A locale containing anything but [A-Za-z0-9_-] is ignored (auto-detect).
     static bool AutoLoad(const wchar_t* langDir, const wchar_t* locale = nullptr);
+
+    // Expand a translated format string without trusting it: every %d, %u or
+    // %s becomes arg, %% becomes %, anything else is copied as is.
+    // Never writes more than cch characters (always null-terminated).
+    // Use this instead of wsprintf() for any text that can come from a .lng file.
+    static void Format(wchar_t* out, size_t cch, const wchar_t* fmt, const wchar_t* arg);
+    static void Format(wchar_t* out, size_t cch, const wchar_t* fmt, int arg);
 
 private:
     struct Impl;   // defined in LangManager.cpp; holds all STL containers

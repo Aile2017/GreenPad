@@ -2479,7 +2479,7 @@ int kmain()
 		wchar_t* lastSlash = wcsrchr(exePath, L'\\');
 		if (lastSlash) *lastSlash = L'\0';
 
-		wchar_t langDir[MAX_PATH];
+		wchar_t langDir[MAX_PATH + 8]; // + "\\lang"
 		wsprintfW(langDir, L"%s\\lang", exePath);
 
 		// 1. Check command-line: GreenPad.exe -eja-JP (or -eja_JP) ...

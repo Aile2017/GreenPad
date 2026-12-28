@@ -487,7 +487,7 @@ private:
 		if( titleFmt )
 		{
 			TCHAR title[MAX_PATH + 64];
-			wsprintf(title, titleFmt, layFileName_.c_str());
+			LangManager::Format(title, countof(title), titleFmt, layFileName_.c_str());
 			::SetWindowText(hwnd(), title);
 		}
 

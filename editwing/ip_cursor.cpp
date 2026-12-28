@@ -797,7 +797,7 @@ unicode *WINAPI Cursor::UnicodeNormalizeW( unicode *str, size_t *lenp, LPARAM no
 {
 	typedef int (WINAPI *funk_t)(int NormForm, LPCWSTR lpSrcString, int cwSrcLength, LPWSTR lpDstString, int cwDstLength);
 
-	HINSTANCE h = LoadLibrary( TEXT("NORMALIZ.DLL") );
+	HINSTANCE h = App::LoadSysDLL( TEXT("NORMALIZ.DLL") );
 	if( !h )
 	{
 		::MessageBox(NULL, TEXT("Unable to load NORMALIZ.DLL"), NULL, MB_OK|MB_TASKMODAL);

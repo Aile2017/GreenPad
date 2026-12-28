@@ -176,14 +176,14 @@ void GreenPadWnd::on_exfilter()
 
 			const wchar_t* fromLang = LangManager::Get().GetString(IDS_EXFILTER_PINNED);
 			if (fromLang) {
-				wcscpy(pinnedTitle, fromLang);
+				lstrcpyn(pinnedTitle, fromLang, countof(pinnedTitle));
 			} else {
 				::LoadString(::GetModuleHandle(NULL), IDS_EXFILTER_PINNED, pinnedTitle, countof(pinnedTitle));
 			}
 
 			fromLang = LangManager::Get().GetString(IDS_EXFILTER_COMMAND);
 			if (fromLang) {
-				wcscpy(cmdTitle, fromLang);
+				lstrcpyn(cmdTitle, fromLang, countof(cmdTitle));
 			} else {
 				::LoadString(::GetModuleHandle(NULL), IDS_EXFILTER_COMMAND, cmdTitle, countof(cmdTitle));
 			}
@@ -323,7 +323,7 @@ void GreenPadWnd::on_exfilter()
 						TCHAR msg[256];
 						const wchar_t* fmt = LangManager::Get().GetString(IDS_EXFILTER_PINFULL);
 						if (!fmt) fmt = TEXT("Pinned list is full (max: %d).");
-						wsprintf(msg, fmt, pinnedLen_);
+						LangManager::Format(msg, countof(msg), fmt, pinnedLen_);
 						::MessageBox(hwnd(), msg, NULL, MB_OK | MB_ICONWARNING);
 						return true;
 					}
@@ -548,7 +548,7 @@ void GreenPadWnd::on_exfilter()
 		const wchar_t* fmt = LangManager::Get().GetString(IDS_EXFILTER_FAILED);
 		TCHAR header[512];
 		if (fmt)
-			wsprintf(header, fmt, (int)exitCode);
+			LangManager::Format(header, countof(header), fmt, (int)exitCode);
 		else
 			wsprintf(header, TEXT("External filter failed (exit code: %d)"), (int)exitCode);
 		errMsg = header;

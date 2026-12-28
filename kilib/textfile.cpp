@@ -59,7 +59,7 @@ static bool GetFileVersionText( const TCHAR* filePath, wchar_t* buf, int bufSize
 	typedef BOOL  (WINAPI *FnGetFileVersionInfo)(LPCTSTR, DWORD, DWORD, LPVOID);
 	typedef BOOL  (WINAPI *FnVerQueryValue)(LPCVOID, LPCTSTR, LPVOID*, PUINT);
 
-	HMODULE hVer = ::LoadLibrary( TEXT("version.dll") );
+	HMODULE hVer = App::LoadSysDLL( TEXT("version.dll") );
 	if( !hVer ) return false;
 
 	FnGetFileVersionInfoSize fnSize = (FnGetFileVersionInfoSize)::GetProcAddress(

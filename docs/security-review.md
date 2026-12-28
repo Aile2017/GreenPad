@@ -2,7 +2,7 @@
 
 点検日: 2026-11-07 / 対象: main ブランチ (0c2737d 時点) / 方法: ソース目視レビュー(コード変更なし、動的テストなし)
 
-今後の修正時の参照用。各項目は未修正の状態を記録している。修正したら「状態」欄を更新すること。
+今後の修正時の参照用。各項目の本文は点検時点の状態を記録している。修正したら「状態」欄を更新すること。
 
 ## 点検範囲
 
@@ -18,13 +18,15 @@
 
 ## 指摘事項
 
-### 1. 言語ロケール指定にパス区切りを含められる(中) — 未修正
+### 1. 言語ロケール指定にパス区切りを含められる(中) — 修正済み (2026-12-28)
+- 対応: `AutoLoad` で英数字と `-` `_` 以外を含む値を無視し、自動検出に戻す。
 - 場所: `GpMain.cpp` の `kmain()`(`-e<locale>` と INI `Language=` の取得)、`LangManager.cpp` `AutoLoad`(約 612-664 行)
 - 内容: ロケール値を検証せず `lang\<loc>.lng` に連結して読む。`-e..\..\x` で `lang` 外の任意ファイルを言語ファイルとして読める。
 - 影響: UI 文字列の差し替え。項目 2 と組み合わさると言語ファイル経由のメモリ破壊に繋がる。
 - 修正案: `\` `/` `:` `..` を含む値は拒否する。英数字と `-` `_` のみ許可。
 
-### 2. 言語ファイル文字列の固定長バッファへの無検査コピー(中) — 未修正
+### 2. 言語ファイル文字列の固定長バッファへの無検査コピー(中) — 修正済み (2026-12-28)
+- 対応: コピーを `lstrcpyn` に変更。言語ファイル由来の書式は `wsprintf` に渡さず `LangManager::Format`(長さ制限付き、`%d` `%u` `%s` `%%` のみ解釈)で展開する。下記の要確認箇所と、点検時に漏れていた `Search.cpp` の `IDS_REPLACEALLDONE` も対応。言語ファイルのパスは長さを確認してから組み立てる。
 - 場所: `GpExFilter.cpp:179,186`(`wcscpy` → `TCHAR[32]`)
 - 内容: `.lng` の `IDS_EXFILTER_PINNED` / `IDS_EXFILTER_COMMAND` が 32 文字以上でスタック破壊。
 - 修正案: `lstrcpynW(dst, src, countof(dst))`。
@@ -34,7 +36,8 @@
   - `GpMain.cpp:2475` — `wsprintfW(langDir, ...)`。
   - `ConfigManager.cpp:490` — `wsprintf(title, titleFmt, layFileName_)` のバッファ長は未確認。
 
-### 3. DLL を名前だけで読み込み(中) — 未修正
+### 3. DLL を名前だけで読み込み(中) — 修正済み (2026-12-28)
+- 対応: `App::LoadSysDLL`(`LOAD_LIBRARY_SEARCH_SYSTEM32`、未対応の Vista/7 ではフルパス)に統一。`SetDefaultDllDirectories` はシェル拡張への影響を避けるため不使用。点検時に漏れていた `version.dll` と、`pcre2-16.dll`(exe フォルダ限定に変更)も対応。
 - 場所: `editwing/ip_cursor.cpp:800`(`NORMALIZ.DLL`)、`kilib/app.cpp:116,126`(`OLE32.DLL`, `COMCTL32.DLL`)
 - 内容: フルパス指定・`SetDefaultDllDirectories` なし。`App::hasSysDLL()` は常に `true` を返す空実装。exe/作業フォルダの偽 DLL が優先される(DLL プランティング)。
 - 修正案: 起動直後に `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)`(Vista では KB2533623 が必要なので `GetProcAddress` で存在確認)、または `LoadLibraryEx(..., LOAD_LIBRARY_SEARCH_SYSTEM32)`。
@@ -65,4 +68,4 @@
 5. 余裕があれば `-fsanitize=address,undefined` のビルドと、不正な `.lng` / テキストファイルを使ったファジング。
 
 ## 推奨する修正順
-項目 3 → 1 → 2 → 4 → 5(影響が広く修正が小さい順)。1 と 2 は同じ言語ファイル経路なので一緒に直すとよい。
+項目 3・1・2 は修正済み。残りは 4 → 5。

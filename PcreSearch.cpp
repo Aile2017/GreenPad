@@ -1,4 +1,5 @@
 #include "kilib/stdafx.h"
+#include "kilib/path.h"
 #include "PcreSearch.h"
 
 #define PCRE2_CODE_UNIT_WIDTH 16
@@ -33,7 +34,11 @@ static bool LoadPcre2Dll()
 	if( s_tried ) return s_hDll != NULL;
 	s_tried = true;
 
-	s_hDll = ::LoadLibraryW( L"pcre2-16.dll" );
+	// Load only from the exe directory; a bare name would also search
+	// the current directory and PATH.
+	const ki::Path dllPath = ki::Path(ki::Path::Exe) + TEXT("pcre2-16.dll");
+	if( !dllPath.exist() ) return false;
+	s_hDll = ::LoadLibrary( dllPath.c_str() );
 	if( !s_hDll ) return false;
 
 	s_compile      = (Fn_compile)      ::GetProcAddress( s_hDll, "pcre2_compile_16" );
