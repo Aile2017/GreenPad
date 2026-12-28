@@ -41,6 +41,8 @@ IDS_EXFILTER_PINFULL = Pinned list is full (max: %d).
 IDS_EXFILTER_TOOLARGE = External filter output is too large (limit: %d MB). The text was not changed.
 IDS_EXFILTER_PINNED = Pin
 IDS_EXFILTER_COMMAND = Command
+IDS_KEYMAP_ERRORS = %d line(s) of the key map file have errors and were ignored:
+IDS_KEYMAP_NOTFOUND = The key map file could not be read. The standard keys are used:
 
 [Menu]
 popup.0 = &File

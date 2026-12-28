@@ -41,6 +41,8 @@ IDS_EXFILTER_PINFULL = 固定リストが満杯です (上限: %d)。
 IDS_EXFILTER_TOOLARGE = 外部フィルタの出力が大きすぎます (上限: %d MB)。テキストは変更されていません。
 IDS_EXFILTER_PINNED = 固定
 IDS_EXFILTER_COMMAND = コマンド
+IDS_KEYMAP_ERRORS = キー定義ファイルの %d 行に誤りがあるため、無視しました:
+IDS_KEYMAP_NOTFOUND = キー定義ファイルを読み込めないため、標準のキー割り当てを使います:
 
 [Menu]
 popup.0 = ファイル(&F)

@@ -27,7 +27,6 @@ class CurEvHandler
 	friend class Cursor;
 	virtual void on_move( const DPos& c, const DPos& s ) {}
 	virtual void on_char( Cursor& cur, unicode wch );
-	virtual void on_key( Cursor& cur, int vk, bool sft, bool ctl );
 	virtual void on_ime( Cursor& cur, unicode* str, size_t len );
 };
 
@@ -190,6 +189,8 @@ public:
 	void End( bool wide, bool select );
 	void PageUp( bool select );
 	void PageDown( bool select );
+	void ScreenTop( bool select );
+	void ScreenBottom( bool select );
 	void GotoMatchingBrace( bool select );
 
 	// text rewriting
@@ -203,6 +204,7 @@ public:
 	void DelBack(bool wide);
 	void DelToEndline( bool wide );
 	void DelToStartline( bool wide );
+	void DelLine();
 	void Return();
 	void Tabulation(bool shift);
 	void QuoteSelectionW(const unicode *qs, bool shift);

@@ -1,6 +1,6 @@
 # キー割り当て(キーマップ)仕様
 
-状態: 要件定義 (2026-12-28)。未実装。
+状態: 実装済み (2026-12-28)。実装は `KeyMap.cpp` / `KeyMap.h` と `GpMain.cpp`。
 
 キーと機能の対応を定義ファイルで変更できるようにする。WordStar の `Ctrl+K S` のような 2 ストロークキーにも対応する。
 
@@ -22,7 +22,7 @@
 - 場所: `GreenPad.exe` と同じフォルダの `key\<名前>.key`
 - 選択: `GreenPad.ini` の共通設定に `KeyMap=<名前>`。空または項目なしなら内蔵の標準割り当てを使う。次の起動から反映
 - `<名前>` に使えるのは英数字、`-`、`_` のみ(フォルダの外を指定させない)
-- 文字コードは UTF-8(BOM は許容)。`;` と `#` で始まる行はコメント
+- 文字コードは UTF-8(BOM は許容)、256KB まで。`;` または `#` から行末まではコメント
 - GreenPad はこのファイルに書き込まない
 - 標準と同じ内容の `key\default.key` を同梱する。独自の定義を作るときの元にするためのもので、消したり壊したりしても内蔵の標準割り当てには影響しない
 
@@ -36,15 +36,16 @@ F6       = None
 ### 2.1 キーの書き方
 - 修飾キーは `Ctrl` `Shift` `Alt` を `+` でつなぐ。1 打目と 2 打目は空白で区切る
 - キー名: `A`〜`Z`、`0`〜`9`、`F1`〜`F24`、`Enter` `Esc` `Tab` `Space` `Backspace` `Delete` `Insert` `Home` `End` `PageUp` `PageDown` `Up` `Down` `Left` `Right`
+- `Delete` は `Del`、`Insert` は `Ins` とも書ける
 - キー名と機能名の大文字・小文字は区別しない
 - 2 ストロークの 1 打目には `Ctrl` または `Alt` を含むキーか、`F1`〜`F24` だけを使える
 - 修飾なし、または `Shift` だけの文字・数字・`Space` は、1 打のキーとして定義できない(文字入力を妨げるため)
-- 2 打目には修飾を書かない。書かれていても `Ctrl` と `Shift` は無視する。`Alt` は誤りとする
+- 2 打目には修飾を書かない。書かれていても `Ctrl` と `Shift` は無視する。`Alt` と、取り消しに使う `Esc` は誤りとする
 
 ### 2.2 優先順位
 1. 内蔵の標準割り当てを読み込む
 2. 定義ファイルの行を上から順に適用する。同じキーは後の行が優先
-3. `None` はそのキーの割り当てを消す
+3. `None` はそのキーの割り当てを消す。押しても何も起きなくなる
 4. 2 ストロークの 1 打目になったキーの、1 打での割り当ては無効になる(例: `Ctrl+K S` を定義すると、標準の `Ctrl+K` = 行末まで削除は無効)
 5. 定義ファイルの中で、同じキーを 1 打の機能と 1 打目の両方に使った場合は誤りとし、1 打の行を無視する
 
@@ -59,12 +60,15 @@ F6       = None
 - `Esc` または未定義のキーで取り消す。そのキーは入力も実行もしない
 - ウィンドウの切り替え、マウスのクリック、メニュー操作、IME の変換開始でも取り消す
 - `Ctrl` や `Shift` を単独で押しても取り消さない
+- キーを押し続けたときの自動の繰り返しは、待機中と 2 打目の直後には無視する
+- `Alt` との組み合わせを押すと待機を取り消し、そのキーは通常どおり処理する(メニュー操作など)
 - 日本語入力がオンでも、2 打目は IME に渡さずキーとして受け取る。変換中の文字列があるときは、キーマップの処理をせず IME を優先する
 
 ## 4. 他の機能との関係
 - メニュー右側のキー表示は、実際の割り当てから作る。複数ある場合は、定義ファイルで最初に書かれたもの、なければ標準で最初のもの。割り当てがなければ表示しない
 - メニューで選べない状態の機能は、キーでも実行しない(現在と同じ)
-- 読み取り専用モードの `Q` `Esc` `Space` `Shift+Space` は固定。編集機能はどのキーでも無効
+- `Delete` メニューには `DeleteChar` のキーを表示する
+- 読み取り専用モードの `Q` `Esc` `Space` `Shift+Space` は固定。編集機能はどのキーでも無効。`Ctrl+Q` に割り当てがあるときは、そちらを優先する
 - 移動と選択は別の機能名とする。`Shift` を足しても自動では選択にならない
 - 検索ダイアログなどの別ウィンドウにフォーカスがあるときは、カーソル操作の割り当ては働かない
 - `Ctrl+Alt` の組み合わせは明示的に定義されたときだけ処理する(AltGr での文字入力を妨げないため)
@@ -86,6 +90,8 @@ F6       = None
 | `CursorUp` `CursorDown` `CursorLeft` `CursorRight` | `SelectUp` `SelectDown` `SelectLeft` `SelectRight` |
 | `WordLeft` `WordRight` | `SelectWordLeft` `SelectWordRight` |
 | `LineStart` `LineEnd` `FileStart` `FileEnd` | `SelectLineStart` `SelectLineEnd` `SelectFileStart` `SelectFileEnd` |
+| `CursorUp3` `CursorDown3`(3 行ずつ) | `SelectUp3` `SelectDown3` |
+| `ScreenTop` `ScreenBottom` | `SelectScreenTop` `SelectScreenBottom` |
 | `PageUp` `PageDown` `MatchingBrace` | `SelectPageUp` `SelectPageDown` `SelectMatchingBrace` |
 
 編集: `DeleteChar` `DeleteCharBack` `DeleteWord` `DeleteWordBack` `ToggleInsert` `Indent` `Unindent`
@@ -95,7 +101,7 @@ F6       = None
 |---|---|---|
 | `ScrollUp` / `ScrollDown` | カーソルを動かさずに 1 行スクロール | 既存の `ViewImpl::UpDown()` を呼ぶだけ |
 | `ScreenTop` / `ScreenBottom` | 画面の上端・下端の行へカーソルを移動 | 各 10〜20 行。表示位置から移動先を求める |
-| `DeleteLine` | カーソルのある行を改行ごと削除。複数行を選択中はその全行。最終行では行の内容だけを削除 | 10〜20 行。1 回の「元に戻す」で戻る |
+| `DeleteLine` | カーソルのある行を改行ごと削除。複数行を選択中はその全行(選択が行頭で終わる場合、その行は含めない)。最終行では行の内容だけを削除 | 10〜20 行。1 回の「元に戻す」で戻る |
 
 内蔵の標準割り当てでは、これらにキーを割り当てない。
 
@@ -113,6 +119,7 @@ F6       = None
 | `Ctrl+V` | `ToggleInsert` | `Ctrl+K D` / `X` | `SaveAndExit` |
 | `Ctrl+L` | `FindNext` | `Ctrl+K Q` | `Exit`(未保存なら確認する) |
 | `Ctrl+U` | `Undo` | `Ctrl+K P` | `Print` |
+| | | `Ctrl+K A` | `SelectAll`(`Ctrl+A` が使えなくなるため) |
 
 注意点:
 - `Ctrl+C` `V` `X` `Z` の意味が変わる。コピーなどは `Ctrl+Insert`、`Shift+Insert`、`Shift+Delete` を使う。`Redo` は `Ctrl+Shift+Z` に割り当てる

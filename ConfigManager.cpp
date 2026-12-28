@@ -1359,6 +1359,7 @@ void ConfigManager::LoadIni()
 	}
 
 	language_ = ini_.GetStr( TEXT("Language"), TEXT("") );
+	keyMap_   = ini_.GetStr( TEXT("KeyMap"), TEXT("") ); // Cannot be modified from the GUI
 
 	// New file related
 	newfileCharset_ = ini_.GetInt( TEXT("NewfileCharset"), charSets_.defaultCs() );

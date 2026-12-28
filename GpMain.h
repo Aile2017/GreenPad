@@ -5,6 +5,7 @@
 #include "OpenSaveDlg.h"
 #include "ConfigManager.h"
 #include "Search.h"
+#include "KeyMap.h"
 
 #define WMU_CHECKFILETIMESTAMP    (WM_USER+1)
 
@@ -87,6 +88,14 @@ private:
 	bool isUntitled() const { return filename_.len()==0; }
 	int resolveCSI(int csi) const ;
 
+	void LoadKeyMap();
+	void ShowKeyMapErrors();
+	bool TranslateKey( const MSG* msg );
+	bool RunKeyCommand( UINT id, const MSG* msg );
+	void WaitSecondStroke( int mod, int vk );
+	void CancelSecondStroke();
+	bool on_cursorcommand( UINT id );
+
 private:
 
 	ConfigManager    cfg_;
@@ -95,7 +104,11 @@ private:
 
 	editwing::EwEdit edit_;
 	GpStBar          stb_;
-	HACCEL           accel_;
+	KeyMap           keymap_;
+	int              keyMod_;    // First stroke of a two-stroke key,
+	int              keyVk_;     // 0 when not waiting for the second one
+	int              keyIgnore_; // Ignore the auto-repeat of this key
+	bool             keymapLoaded_;
 	editwing::DPos   old_cur_;
 	editwing::DPos   old_sel_;
 	FILETIME         old_filetime_;

@@ -323,26 +323,6 @@ void CurEvHandler::on_ime( Cursor& cur, unicode* str, size_t len )
 	cur.Input( str, len );
 }
 
-void CurEvHandler::on_key( Cursor& cur, int vk, bool sft, bool ctl )
-{
-	switch( vk )
-	{
-	case VK_HOME:	cur.Home( ctl, sft );	break;
-	case VK_END:	cur.End( ctl, sft );	break;
-	case VK_RIGHT:	cur.Right( ctl, sft );	break;
-	case VK_LEFT:	cur.Left( ctl, sft );	break;
-	case VK_UP:		cur.Up( ctl, sft );		break;
-	case VK_DOWN:	cur.Down( ctl, sft );	break;
-	case VK_PRIOR:	cur.PageUp( sft );		break;
-	case VK_NEXT:	cur.PageDown( sft );	break;
-	case VK_DELETE:	cur.Del( ctl );			break;
-	case VK_BACK:	cur.DelBack( ctl );		break;
-	case VK_INSERT: cur.SetInsMode(!cur.isInsMode()); break;
-	case VK_TAB:    cur.Tabulation( sft );	break;
-	case 'B':       if(ctl) cur.GotoMatchingBrace( sft );
-	}
-}
-
 void Cursor::on_inputlangchange( HKL hkl )
 {
 	inputCP_ = GetInputCP();
@@ -387,10 +367,8 @@ void Cursor::on_keydown( int vk, LPARAM flag )
 			PageUp( false );
 		else
 			PageDown( false );
-		return;
 	}
-
-	pEvHan_->on_key( *this, vk, sft, ctl );
+	// The other keys are assigned to commands by the main window (KeyMap)
 }
 
 
@@ -603,6 +581,21 @@ void Cursor::DelToEndline( bool wide )
 	End( wide, true);
 	if( cur_ != sel_ )
 		doc_.Execute( Delete( cur_, sel_ ) );
+}
+
+// Delete all the lines touched by the selection, or the current line
+void Cursor::DelLine()
+{
+	if( bRO_ )
+		return;
+	const DPos s = Min( cur_, sel_ ), e = Max( cur_, sel_ );
+	ulong last = e.tl;
+	if( e.ad==0 && last>s.tl )
+		--last; // Nothing is selected on that line
+	const DPos b( s.tl, 0 );
+	const DPos f = ( last+1<doc_.tln() ? DPos( last+1, 0 ) : DPos( last, doc_.len(last) ) );
+	if( b != f )
+		doc_.Execute( Delete( b, f ) );
 }
 
 void Cursor::DelToStartline( bool wide )
@@ -1011,6 +1004,18 @@ void Cursor::PageUp( bool select )
 void Cursor::PageDown( bool select )
 {
 	Ud( view_.cy()/NZero(view_.fnt().H()), select );
+}
+
+// First and last lines that are completely visible
+void Cursor::ScreenTop( bool select )
+{
+	Ud( (int)view_.topvl() - (int)cur_.vl, select );
+}
+
+void Cursor::ScreenBottom( bool select )
+{
+	const int lines = Max( view_.cy()/NZero(view_.fnt().H()), 1 );
+	Ud( (int)view_.topvl() + lines-1 - (int)cur_.vl, select );
 }
 
 void Cursor::Left( bool wide, bool select )

@@ -167,6 +167,8 @@ static const NameIdPair kStringNames[] = {
     {L"IDS_SAVEINCOMPLETE",   34},
     {L"IDS_SAVEFAILED_KEPT",  35},
     {L"IDS_SAVEFAILED_COPY",  36},
+    {L"IDS_KEYMAP_ERRORS",    37},
+    {L"IDS_KEYMAP_NOTFOUND",  38},
 };
 
 static const NameIdPair kCommandNames[] = {

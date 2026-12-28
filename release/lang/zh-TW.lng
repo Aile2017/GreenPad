@@ -41,6 +41,8 @@ IDS_EXFILTER_PINFULL = 固定清單已滿（上限：%d）。
 IDS_EXFILTER_TOOLARGE = 外部篩選器的輸出過大（上限：%d MB）。文字未變更。
 IDS_EXFILTER_PINNED = 固定
 IDS_EXFILTER_COMMAND = 命令
+IDS_KEYMAP_ERRORS = 按鍵定義檔中有 %d 行有錯誤，已略過:
+IDS_KEYMAP_NOTFOUND = 無法讀取按鍵定義檔，將使用標準按鍵:
 
 [Menu]
 popup.0 = 檔案(&F)

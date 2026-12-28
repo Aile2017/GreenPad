@@ -406,6 +406,8 @@ LRESULT GreenPadWnd::on_message( UINT msg, WPARAM wp, LPARAM lp )
 	case WM_ACTIVATE:
 		if( LOWORD(wp) != WA_INACTIVE )
 			edit_.SetFocus();
+		else
+			CancelSecondStroke();
 		break;
 
 	// We check if the timestamp was changed when GreenPad's window
@@ -483,6 +485,8 @@ LRESULT GreenPadWnd::on_message( UINT msg, WPARAM wp, LPARAM lp )
 
 	// Menu gray-out processing, Menu gray-out processing
 	case WM_INITMENU:
+		CancelSecondStroke();
+		// fall through
 	case WM_INITMENUPOPUP:
 		on_initmenu( reinterpret_cast<HMENU>(wp), msg==WM_INITMENUPOPUP );
 		break;
@@ -564,6 +568,62 @@ LRESULT GreenPadWnd::on_message( UINT msg, WPARAM wp, LPARAM lp )
 	return 0;
 }
 
+bool GreenPadWnd::on_cursorcommand( UINT id )
+{
+	view::Cursor& cur = edit_.getCursor();
+	if( id < ID_CMD_DELCHAR )
+	{
+		const bool sel = 0 != (id & 1);
+		switch( id & ~1U )
+		{
+		case ID_CMD_CURUP:        cur.Up( false, sel );        break;
+		case ID_CMD_CURDOWN:      cur.Down( false, sel );      break;
+		case ID_CMD_CURLEFT:      cur.Left( false, sel );      break;
+		case ID_CMD_CURRIGHT:     cur.Right( false, sel );     break;
+		case ID_CMD_CURUP3:       cur.Up( true, sel );         break;
+		case ID_CMD_CURDOWN3:     cur.Down( true, sel );       break;
+		case ID_CMD_WORDLEFT:     cur.Left( true, sel );       break;
+		case ID_CMD_WORDRIGHT:    cur.Right( true, sel );      break;
+		case ID_CMD_LINESTART:    cur.Home( false, sel );      break;
+		case ID_CMD_LINEEND:      cur.End( false, sel );       break;
+		case ID_CMD_FILESTART:    cur.Home( true, sel );       break;
+		case ID_CMD_FILEEND:      cur.End( true, sel );        break;
+		case ID_CMD_PAGEUP:       cur.PageUp( sel );           break;
+		case ID_CMD_PAGEDOWN:     cur.PageDown( sel );         break;
+		case ID_CMD_MATCHBRACE:   cur.GotoMatchingBrace( sel );break;
+		case ID_CMD_SCREENTOP:    cur.ScreenTop( sel );        break;
+		case ID_CMD_SCREENBOTTOM: cur.ScreenBottom( sel );     break;
+		default: return false;
+		}
+		return true;
+	}
+
+	switch( id )
+	{
+	case ID_CMD_SCROLLUP:
+	case ID_CMD_SCROLLDOWN:
+		edit_.getView().SendMsg( WM_VSCROLL, id==ID_CMD_SCROLLUP ? SB_LINEUP : SB_LINEDOWN, 0 );
+		return true;
+	case ID_CMD_INSMODE: cur.SetInsMode( !cur.isInsMode() ); return true;
+	}
+
+	// These change the text. Cursor checks the read only mode too.
+	if( readonly_ )
+		return true;
+	switch( id )
+	{
+	case ID_CMD_DELCHAR:     cur.Del( false );        break;
+	case ID_CMD_DELCHARBACK: cur.DelBack( false );    break;
+	case ID_CMD_DELWORD:     cur.Del( true );         break;
+	case ID_CMD_DELWORDBACK: cur.DelBack( true );     break;
+	case ID_CMD_DELLINE:     cur.DelLine();           break;
+	case ID_CMD_INDENT:      cur.Tabulation( false ); break;
+	case ID_CMD_UNINDENT:    cur.Tabulation( true );  break;
+	default: return false;
+	}
+	return true;
+}
+
 bool GreenPadWnd::on_command( UINT id, HWND ctrl )
 {
 	if( edit_.getDoc().isBusy() ) return false;
@@ -628,10 +688,10 @@ bool GreenPadWnd::on_command( UINT id, HWND ctrl )
 	case ID_CMD_EXFILTER:
 		if( !readonly_ ) on_exfilter();
 		break;
-	case ID_CMD_DELENDLINE: edit_.getCursor().DelToEndline(false); break;
-	case ID_CMD_DELSTALINE: edit_.getCursor().DelToStartline(false); break;
-	case ID_CMD_DELENDFILE: edit_.getCursor().DelToEndline(true); break;
-	case ID_CMD_DELSTAFILE: edit_.getCursor().DelToStartline(true); break;
+	case ID_CMD_DELENDLINE: if( !readonly_ ) edit_.getCursor().DelToEndline(false); break;
+	case ID_CMD_DELSTALINE: if( !readonly_ ) edit_.getCursor().DelToStartline(false); break;
+	case ID_CMD_DELENDFILE: if( !readonly_ ) edit_.getCursor().DelToEndline(true); break;
+	case ID_CMD_DELSTAFILE: if( !readonly_ ) edit_.getCursor().DelToStartline(true); break;
 
 	// Search
 	case ID_CMD_FIND:       search_.ShowDlg();  break;
@@ -657,7 +717,9 @@ bool GreenPadWnd::on_command( UINT id, HWND ctrl )
 	case ID_CMD_HELPABOUT: on_helpabout(); break;
 
 	// DocType
-	default: if( ID_CMD_DOCTYPE <= id ) {
+	default: if( ID_CMD_CURUP <= id ) {
+			return on_cursorcommand( id );
+		} else if( ID_CMD_DOCTYPE <= id ) {
 			on_doctype( id - ID_CMD_DOCTYPE );
 			break;
 		} else if( ID_CMD_MRU <= id ) {
@@ -671,27 +733,188 @@ bool GreenPadWnd::on_command( UINT id, HWND ctrl )
 	return true;
 }
 
+//-------------------------------------------------------------------------
+// Key assignments (see docs/keymap-spec.md)
+//-------------------------------------------------------------------------
+
+static int GetKeyModifiers()
+{
+	return (::GetKeyState(VK_CONTROL) & 0x8000 ? KeyMap::KM_CTRL  : 0)
+	     | (::GetKeyState(VK_SHIFT)   & 0x8000 ? KeyMap::KM_SHIFT : 0)
+	     | (::GetKeyState(VK_MENU)    & 0x8000 ? KeyMap::KM_ALT   : 0);
+}
+
+static bool isModifierKey( WPARAM vk )
+{
+	return vk==VK_CONTROL || vk==VK_SHIFT || vk==VK_MENU
+	    || vk==VK_LWIN || vk==VK_RWIN
+	    || vk==VK_CAPITAL || vk==VK_NUMLOCK || vk==VK_SCROLL;
+}
+
+static Path GetKeyMapPath( const String& name )
+{
+	Path p( Path::Exe );
+	p += TEXT("key\\");
+	p += name;
+	p += TEXT(".key");
+	return p;
+}
+
+void GreenPadWnd::LoadKeyMap()
+{
+	const String& name = cfg_.GetKeyMap();
+	if( name.len() && KeyMap::IsValidName( name.c_str() ) )
+		keymapLoaded_ = keymap_.LoadFile( GetKeyMapPath( name ).c_str() );
+}
+
+void GreenPadWnd::ShowKeyMapErrors()
+{
+	const String& name = cfg_.GetKeyMap();
+	if( name.len()==0 || (keymapLoaded_ && !keymap_.errors()) )
+		return;
+
+	TCHAR head[300];
+	String msg;
+	if( keymapLoaded_ )
+	{
+		LangManager::Format( head, countof(head), RzsString(IDS_KEYMAP_ERRORS).c_str(), keymap_.errors() );
+		msg = head;
+	}
+	else
+		msg = RzsString(IDS_KEYMAP_NOTFOUND).c_str();
+	msg += TEXT("\n");
+	if( KeyMap::IsValidName( name.c_str() ) )
+		msg += GetKeyMapPath( name ).c_str();
+	else
+	{
+		::lstrcpyn( head, name.c_str(), 100 );
+		msg += TEXT("KeyMap=");
+		msg += head;
+	}
+	msg += TEXT("\n");
+	msg += keymap_.errorText();
+	MsgBox( msg.c_str(), RzsString(IDS_APPNAME).c_str(), MB_OK|MB_ICONWARNING );
+}
+
+void GreenPadWnd::WaitSecondStroke( int mod, int vk )
+{
+	keyMod_ = mod;
+	keyVk_  = vk;
+	TCHAR text[KeyMap::KEYTEXT_MAX];
+	KeyMap::GetPrefixText( mod, vk, text );
+	stb_.SetText( text, GpStBar::MAIN_PART );
+}
+
+void GreenPadWnd::CancelSecondStroke()
+{
+	if( !keyVk_ )
+		return;
+	keyVk_ = 0;
+	// Show the cursor position again
+	const DPos c = old_cur_, s = old_sel_;
+	old_cur_ = DPos( (ulong)-1, 0 );
+	on_move( c, s );
+}
+
+// Returns false if the message must be processed as usual.
+bool GreenPadWnd::RunKeyCommand( UINT id, const MSG* msg )
+{
+	if( ID_CMD_CURUP<=id && id<=ID_CMD_SCROLLDOWN && msg->hwnd!=edit_.getView().hwnd() )
+		return false; // Only when editing
+
+	// Same as TranslateAccelerator(): update the menu, and do nothing
+	// if the item is grayed.
+	if( id )
+	{
+		HMENU menu = ::GetMenu( hwnd() );
+		on_initmenu( menu, false );
+		UINT state = ::GetMenuState( menu, id, MF_BYCOMMAND );
+		if( state==(UINT)-1 || !(state & (MF_GRAYED|MF_DISABLED)) )
+			SendMsg( WM_COMMAND, MAKEWPARAM(id, 1), 0 );
+	}
+	return true;
+}
+
+bool GreenPadWnd::TranslateKey( const MSG* msg )
+{
+	switch( msg->message )
+	{
+	case WM_LBUTTONDOWN:   case WM_RBUTTONDOWN:   case WM_MBUTTONDOWN:   case WM_XBUTTONDOWN:
+	case WM_NCLBUTTONDOWN: case WM_NCRBUTTONDOWN: case WM_NCMBUTTONDOWN: case WM_NCXBUTTONDOWN:
+		CancelSecondStroke();
+		return false;
+	case WM_KEYDOWN:
+	case WM_SYSKEYDOWN:
+		break;
+	default:
+		return false;
+	}
+
+	int vk = (int)msg->wParam;
+	if( isModifierKey(vk) )
+		return false;
+
+	const bool repeated = 0 != (msg->lParam & 0x40000000);
+#ifndef NO_IME
+	// The IME does not get the second stroke
+	if( vk==VK_PROCESSKEY && (keyVk_ || (repeated && keyIgnore_)) )
+		vk = (int)::ImmGetVirtualKey( msg->hwnd );
+#endif
+	// Holding a key down must not enter or run more than one thing
+	if( repeated && (keyVk_ || vk==keyIgnore_) )
+		return true;
+	keyIgnore_ = 0;
+
+	const int mod = GetKeyModifiers();
+	UINT id;
+	if( keyVk_ )
+	{
+		const int mod1=keyMod_, vk1=keyVk_;
+		CancelSecondStroke();
+		if( msg->message==WM_KEYDOWN || !(mod & KeyMap::KM_ALT) )
+		{
+			keyIgnore_ = vk;
+			if( vk!=VK_ESCAPE && keymap_.Find( mod1, vk1, vk, &id ) )
+				RunKeyCommand( id, msg );
+			return true;
+		}
+		// Alt+Something: menus...
+	}
+
+	if( keymap_.IsPrefix( mod, vk ) )
+	{
+		if( msg->hwnd!=edit_.getView().hwnd() )
+			return false;
+		WaitSecondStroke( mod, vk );
+		return true;
+	}
+	return keymap_.Find( mod, vk, 0, &id ) && RunKeyCommand( id, msg );
+}
+
 bool GreenPadWnd::PreTranslateMessage( MSG* msg )
 {
+	// The second stroke comes before anything else, also in readonly mode
+	if( keyVk_ || (keyIgnore_ && (msg->lParam & 0x40000000)
+	&& (msg->message==WM_KEYDOWN || msg->message==WM_SYSKEYDOWN)) )
+	{
+		if( TranslateKey( msg ) )
+			return true;
+	}
+
 	// Block text input in readonly mode
 	if( readonly_ && (msg->hwnd == edit_.hwnd() || msg->hwnd == edit_.getView().hwnd()) )
 	{
 		if( msg->message == WM_KEYDOWN )
 		{
 			WPARAM vk = msg->wParam;
-			if( vk == VK_ESCAPE || vk == 'Q' )
+			// "Ctrl+Q" can be assigned to something else
+			UINT cmd;
+			const int mod = GetKeyModifiers();
+			if( vk == VK_ESCAPE || (vk == 'Q'
+			&& !keymap_.Find( mod, 'Q', 0, &cmd ) && !keymap_.IsPrefix( mod, 'Q' )) )
 			{
 				on_exit();
 				return true; // consume message
-			}
-			// Block deletion/modification keys in readonly mode
-			if( vk == VK_DELETE || vk == VK_BACK )
-				return true; // consume message
-			// Block Ctrl+X (cut), Ctrl+V (paste), Ctrl+Z (undo), etc.
-			if( (::GetKeyState(VK_CONTROL) & 0x8000) != 0 )
-			{
-				if( vk == 'X' || vk == 'V' || vk == 'Z' || vk == 'Y' )
-					return true; // consume message
 			}
 		}
 		else if( msg->message == WM_CHAR )
@@ -714,7 +937,7 @@ bool GreenPadWnd::PreTranslateMessage( MSG* msg )
 	if( search_.TrapMsg(msg) )
 		return true;
 	// Keyboard shortcut handling
-	return 0 != ::TranslateAccelerator( hwnd(), accel_, msg );
+	return TranslateKey( msg );
 }
 
 
@@ -2417,6 +2640,10 @@ GreenPadWnd::GreenPadWnd()
 	#endif
 	, search_  ( *this, edit_ )
 	, charSets_( cfg_.GetCharSetList() )
+	, keyMod_  ( 0 )
+	, keyVk_   ( 0 )
+	, keyIgnore_( 0 )
+	, keymapLoaded_( false )
 	, old_cur_ ( DPos(0,0) )
 	, old_sel_ ( DPos(0,0) )
 	, csi_     ( cfg_.GetNewfileCsi() )
@@ -2450,11 +2677,13 @@ void GreenPadWnd::on_create( CREATESTRUCT* cs )
 {
 	LOGGER("GreenPadWnd::on_create begin");
 
+	LoadKeyMap();
 	HMENU hMenu = LoadLocalizedMainMenu(app().hinst());
+	if (hMenu)
+		keymap_.ApplyToMenu(hMenu);
 	if (hMenu)
 		::SetMenu(hwnd(), hMenu);
 
-	accel_ = app().LoadAccel( IDR_MAIN );
 	edit_.Create( NULL, hwnd(), 0, 0, 100, 100 );
 	LOGGER("GreenPadWnd::on_create edit created");
 	edit_.SendMsg( EM_SETREADONLY, readonly_ ? TRUE : FALSE, 0 );
@@ -2529,6 +2758,7 @@ bool GreenPadWnd::StartUp( const Path& fn, int cs, int ln )
 	// Refresh status bar after ShowWindow triggers WM_SIZE/AutoResize
 	// (AutoResize resets part text; UpdateWindowName restores CS/LB fields)
 	UpdateWindowName();
+	ShowKeyMapErrors();
 
 	LOGGER( "GreenPadWnd::StartUp end" );
 	return true;

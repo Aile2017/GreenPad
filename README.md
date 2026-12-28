@@ -132,7 +132,6 @@ C:/usr/msys64/usr/bin/bash.exe -c "export PATH=/clang64/bin:/usr/bin:$PATH; /usr
 | `Ctrl+L` | Open elevated |
 | `Shift+Ctrl+S` / `F12` | Save As |
 | `Ctrl+Y` | Redo |
-| `F5` | Reload file |
 | `F6` | Insert date & time |
 | `F7` | Open file/URL at cursor line |
 | `F8` | Display selection length |
@@ -146,6 +145,8 @@ C:/usr/msys64/usr/bin/bash.exe -c "export PATH=/clang64/bin:/usr/bin:$PATH; /usr
 | `Ctrl+B` | Go to matching brace |
 
 For a complete list of all keyboard shortcuts, see [docs/keybindings.md](docs/keybindings.md).
+
+The keys can be changed with definition files in the `key/` folder, including WordStar style two-stroke keys (`Ctrl+K S`). Set `KeyMap=wordstar` in `GreenPad.ini` to use the bundled WordStar style keys.
 
 ## Configuration
 

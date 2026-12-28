@@ -408,6 +408,9 @@ public:
 	//@{ Total number of displayed lines //@}
 	ulong vln() const { return vlNum_; }
 
+	//@{ First displayed line //@}
+	ulong topvl() const { return udScr_.nPos; }
+
 	//@{ Number of displayed lines per line //@}
 	ulong rln( ulong tl ) const { return wrap_[tl].rln(); }
 

@@ -198,6 +198,7 @@ public:
 	inline short GetZoom() const { return zoom_; };
 	inline void SetZoom(short zoom) { zoom_ = zoom; inichanged_ = true; };
 
+	inline const ki::String& GetKeyMap() const { return keyMap_; }
 	inline const ki::String& GetLanguage() const { return language_; }
 	inline void SetLanguage(const ki::String& lang) { language_ = lang; inichanged_ = 1; }
 
@@ -216,6 +217,7 @@ private:
 
 	short      zoom_;
 	ki::String language_;
+	ki::String keyMap_;
 	bool       sharedConfigMode_;
 	bool       inichanged_; // keep track of save to ini.
 

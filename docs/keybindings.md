@@ -1,6 +1,26 @@
 # GreenPad Keyboard Shortcuts
 
-Complete reference of all keyboard shortcuts, organized by category.
+Complete reference of the standard keyboard shortcuts, organized by category.
+
+## Changing the Keys
+
+Write `KeyMap=<name>` in the settings section of `GreenPad.ini` and restart GreenPad to use the definition file `key\<name>.key`. Without it, the standard keys below are used.
+
+| File | Contents |
+|------|----------|
+| `key\default.key` | The standard keys, to copy and edit |
+| `key\wordstar.key` | WordStar style keys (`Ctrl+K S`, `Ctrl+Q F`...) |
+
+```ini
+; key = function. Keys that are not listed keep their standard assignment.
+Ctrl+T   = DeleteLine
+Ctrl+K S = SaveFile
+F6       = None
+```
+
+- With a two-stroke key such as `Ctrl+K S`, the first key alone (`Ctrl+K`) loses its own function. The status bar shows `^K` while waiting. `Esc` cancels.
+- Lines with errors are ignored and reported at startup.
+- All the function names are in the [key map specification](keymap-spec.md) (Japanese).
 
 ---
 
@@ -13,7 +33,6 @@ Complete reference of all keyboard shortcuts, organized by category.
 | `Ctrl+R` | Reopen current file |
 | `Alt+Enter` | Reopen current file (alternate) |
 | `Ctrl+L` | Open with elevated privileges (UAC) |
-| `F5` | Reload file from disk |
 | `Ctrl+S` | Save |
 | `Ctrl+Shift+S` / `F12` | Save As |
 | `Ctrl+E` | Save and exit |
@@ -110,6 +129,7 @@ All movement keys can be combined with `Shift` to extend the selection.
 | `Ctrl+Home` | Move to start of document |
 | `Ctrl+End` | Move to end of document |
 | `Page Up` / `Page Down` | Move one page |
+| `Ctrl+Shift+Up` / `Ctrl+Shift+Down` | Extend the selection by three lines |
 
 ---
 

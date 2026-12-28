@@ -41,6 +41,8 @@ IDS_EXFILTER_PINFULL = 고정 목록이 가득 찼습니다 (최대: %d).
 IDS_EXFILTER_TOOLARGE = 외부 필터의 출력이 너무 큽니다 (최대: %d MB). 텍스트는 변경되지 않았습니다.
 IDS_EXFILTER_PINNED = 고정
 IDS_EXFILTER_COMMAND = 명령
+IDS_KEYMAP_ERRORS = 키 정의 파일에서 오류가 있는 %d개 줄을 무시했습니다:
+IDS_KEYMAP_NOTFOUND = 키 정의 파일을 읽을 수 없어 표준 키를 사용합니다:
 
 [Menu]
 popup.0 = 파일(&F)

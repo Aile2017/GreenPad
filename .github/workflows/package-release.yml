@@ -3,7 +3,7 @@ name: Package Release
 # Creates a tagged release with a ZIP of the full release/ folder.
 # Tag format: GreenPad_[version]_[yyyymmdd]
 # ZIP contents: GreenPad.exe (=clang64), pcre2-16.dll, chardet.dll, uchardet.dll,
-# ced.dll, type/, lang/, GreenPad.hlp, README.md, etc.
+# ced.dll, type/, lang/, key/, GreenPad.hlp, README.md, etc.
 
 on:
   workflow_dispatch:
@@ -139,6 +139,7 @@ jobs:
             | `ced.dll`        | Charset auto-detection fallback (optional, used when neither chardet.dll nor uchardet.dll is present) |
             | `type/`          | Syntax highlight / layout files |
             | `lang/`          | UI language files |
+            | `key/`           | Key map files |
             | `GreenPad.hlp`   | Help file |
             | `README.md`      | Overview and usage |
             | `docs/`          | Additional documentation |

@@ -46,6 +46,8 @@
 #define IDS_SAVEINCOMPLETE              34
 #define IDS_SAVEFAILED_KEPT             35
 #define IDS_SAVEFAILED_COPY             36
+#define IDS_KEYMAP_ERRORS               37
+#define IDS_KEYMAP_NOTFOUND             38
 
 #define IDR_MAIN                        103
 //#define IDD_OPENFILEHOOK                105
@@ -187,6 +189,36 @@
 #define ID_CMD_CHOOSEFONT               50026
 #define ID_CMD_SHOWLINENO               50027
 #define ID_CMD_UNDERLINE                50028
+
+// Cursor movement: the ID + 1 extends the selection
+#define ID_CMD_CURUP                    50100
+#define ID_CMD_CURDOWN                  50102
+#define ID_CMD_CURLEFT                  50104
+#define ID_CMD_CURRIGHT                 50106
+#define ID_CMD_CURUP3                   50108
+#define ID_CMD_CURDOWN3                 50110
+#define ID_CMD_WORDLEFT                 50112
+#define ID_CMD_WORDRIGHT                50114
+#define ID_CMD_LINESTART                50116
+#define ID_CMD_LINEEND                  50118
+#define ID_CMD_FILESTART                50120
+#define ID_CMD_FILEEND                  50122
+#define ID_CMD_PAGEUP                   50124
+#define ID_CMD_PAGEDOWN                 50126
+#define ID_CMD_MATCHBRACE               50128
+#define ID_CMD_SCREENTOP                50130
+#define ID_CMD_SCREENBOTTOM             50132
+// Editing keys
+#define ID_CMD_DELCHAR                  50140
+#define ID_CMD_DELCHARBACK              50141
+#define ID_CMD_DELWORD                  50142
+#define ID_CMD_DELWORDBACK              50143
+#define ID_CMD_DELLINE                  50144
+#define ID_CMD_INSMODE                  50145
+#define ID_CMD_INDENT                   50146
+#define ID_CMD_UNINDENT                 50147
+#define ID_CMD_SCROLLUP                 50148
+#define ID_CMD_SCROLLDOWN               50149
 
 #define IDD_EXFILTER                    114
 #define IDC_FILTERCMDBOX                1035
