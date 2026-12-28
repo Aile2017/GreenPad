@@ -353,6 +353,12 @@ struct rBasicUTF : public ki::TextFileRPimpl
 		}
 	}
 
+	// Trailing byte i of the sequence at p, or 0 if the file ends before it
+	static inline uchar At(const uchar *p, const uchar *fe, size_t i)
+	{
+		return i < size_t(fe-p) ? p[i] : 0;
+	}
+
 	// Helper that returns 0 or the BOM length
 	static int GetAfterBOM(const uchar *fb, const uchar *fe, const char *boms, int bl)
 	{
@@ -384,7 +390,7 @@ struct rBasicUTF : public ki::TextFileRPimpl
 		}
 
 		// If the end of the buffer contains half a DOS CRLF
-		if(buf<w && *(w-1)==L'\r' && PeekC() == L'\n' )
+		if( buf<w && *(w-1)==L'\r' && !Eof() && PeekC()==L'\n' )
 			Skip();
 
 		// Number of characters read
@@ -518,10 +524,10 @@ struct rUtf1 A_FINAL: public rBasicUTF
 		}
 
 		if     ( *fb <= 0x9F ) { ch = (*fb); } /* 00-9F */
-		else if( *fb == 0xA0 ) { ch = (*(fb+1)); } /* A0 */
-		else if( *fb <= 0xF5 ) { ch = ((*fb-0xA1) * 0xBE + conv(*(fb+1)) + 0x100); }
-		else if( *fb <= 0xFB ) { ch = ((*fb-0xF6) * 0x8D04 + conv(*(fb+1)) * 0xBE + conv(*(fb+2)) + 0x4016); }
-		else/*if(*fb <= 0xFF)*/{ ch = ((*fb-0xFC) * 0x4DAD6810 + conv(*(fb+1)) * 0x68A8F8 + conv(*(fb+2)) * 0x8D04 + conv(*(fb+3)) * 0xBE + conv(*(fb+4)) + 0x38E2E); }
+		else if( *fb == 0xA0 ) { ch = (At(fb,fe,1)); } /* A0 */
+		else if( *fb <= 0xF5 ) { ch = ((*fb-0xA1) * 0xBE + conv(At(fb,fe,1)) + 0x100); }
+		else if( *fb <= 0xFB ) { ch = ((*fb-0xF6) * 0x8D04 + conv(At(fb,fe,1)) * 0xBE + conv(At(fb,fe,2)) + 0x4016); }
+		else/*if(*fb <= 0xFF)*/{ ch = ((*fb-0xFC) * 0x4DAD6810 + conv(At(fb,fe,1)) * 0x68A8F8 + conv(At(fb,fe,2)) * 0x8D04 + conv(At(fb,fe,3)) * 0xBE + conv(At(fb,fe,4)) + 0x38E2E); }
 
 		if( ch >= 0x10000 )
 		{
@@ -577,7 +583,7 @@ struct rUtf9 A_FINAL: public rBasicUTF
 			return (unicode)ch;
 		}
 		// Trailing byte helper
-		#define T(x) (*(fb+x) & 0x7F)
+		#define T(x) (At(fb,fe,x) & 0x7F)
 		if     ( *fb<=0x7F ) ch = *fb; // 00-7F
 		else if( *fb>=0xA0 ) ch = *fb; // A0-FF
 		else if( *fb<=0x8F ) ch = ((*fb & 0x7F) << 7 ) + T(1); // 80-8F
@@ -637,7 +643,7 @@ struct rUtfOFSS A_FINAL: public rBasicUTF
 			return (unicode)ch;
 		}
 
-		#define T(x) (*(fb+x) & 0x7F)
+		#define T(x) (At(fb,fe,x) & 0x7F)
 		if      ( *fb < 0x80 ) ch = *fb; // 00-7F
 		else if ( *fb < 0xC0 ) ch = ((*fb & 0x3f) << 7)  + T(1) + 0x0000080;
 		else if ( *fb < 0xE0 ) ch = ((*fb & 0x1f) << 14) + (T(1) << 7) + T(2) + 0x0002080;
@@ -721,7 +727,7 @@ struct rUtf7 A_FINAL: public rBasicUTF
 	rUtf7( const uchar* b, size_t s )
 		: fb( b )
 		, fe( b+s )
-		, rest( -1 )
+		, rest( 0 )
 		, inB64( false )
 		{ fillbuf();  /*SkipBOMIfNeeded();*/ }
 
@@ -749,7 +755,7 @@ struct rUtf7 A_FINAL: public rBasicUTF
 			else
 			{
 				// Count how many characters you can decode
-				int N=0, E=Max(int(fb-fe),8);
+				int N=0, E=(int)Min( size_t(fe-fb), size_t(8) );
 				while( N<E && fb[N]<0x80 && u7c[fb[N]]!=0xff )
 					++N;
 
@@ -854,7 +860,7 @@ struct rSCSU A_FINAL: public rBasicUTF
 
 	void Skip() override { fb+=skip; skip=0; }
 	bool Eof() override { return fb>=fe; }
-	uchar GetChar() { return fb+skip>fe ? 0 : *(fb+(skip++)); }
+	uchar GetChar() { return fb+skip>=fe ? 0 : *(fb+(skip++)); }
 	unicode PeekC() override
 	{
 		c = GetChar();
@@ -1157,7 +1163,7 @@ struct rUtfEBCDIC A_FINAL: public rBasicUTF
 		}
 
 		// Get trailing bits (5bis at a time to be shifted).
-		#define T(i) ( ubcd_to_i8[fb[i]]&0x1f )
+		#define T(i) ( ubcd_to_i8[At(fb,fe,i)]&0x1f )
 
 		if     ( c <= 0x9F ) ch = c;
 		else if( c <= 0xDF ) ch = (c&0x1f)<<5  | T(1);
@@ -1374,7 +1380,17 @@ struct rMBCS A_FINAL: public TextFileRPimpl
 			for( ; p<end; )
 			{
 				if( (*p) & 0x80 && p+1<fe )
-					p = next(cp,p,0);
+				{
+					if( cp==GB18030 && fe-p<4 )
+					{	// CharNextGB18030() looks at up to 4 bytes
+						char t[4] = { 0, 0, 0, 0 };
+						for( int i=0; i<fe-p; ++i )
+							t[i] = p[i];
+						p += next(cp,t,0) - t;
+					}
+					else
+						p = next(cp,p,0);
+				}
 				else
 					++p;
 			}
@@ -1587,13 +1603,25 @@ struct rIso2022 A_FINAL: public TextFileRPimpl
 		++p;
 	}
 
-	void DoOutput( unicode*& buf, const uchar*& p )
+	// Character set of the byte at p
+	CodeSet CurrentSet( const uchar* p ) const
 	{
-		// Character set extraction
-		CodeSet cs =
+		return
 			(gWhat==2 ? G[2] :
 			(gWhat==3 ? G[3] :
 			(*p&0x80  ? G[1] : *GL)));
+	}
+
+	void DoOutput( unicode*& buf, const uchar*& p )
+	{
+		const CodeSet cs = CurrentSet( p );
+		if( (cs==GB || cs==KSX || cs==JIS) && p+1>=fe )
+		{
+			// Double byte character cut by the end of the file
+			*buf++ = *p<=0x20 ? *p : 0xFFFD; // keep a final line break
+			++len;
+			return;
+		}
 
 		char c[2];
 		size_t wt=1;
@@ -1632,7 +1660,17 @@ struct rIso2022 A_FINAL: public TextFileRPimpl
 	{
 		len=0;
 
-		// Read until the end of the buffer or near the end of the file
+		// Returning 0 means the end of the file, so go on
+		// if a whole block has only switching sequences.
+		while( len==0 && fb<fe )
+			ReadBlock( buf, siz );
+		return len;
+	}
+
+	void ReadBlock( unicode* buf, size_t siz )
+	{
+		// Read until the end of the buffer or near the end of the file.
+		// A double byte character may take one byte more than end.
 		const uchar *p, *end = Min( fb+siz/2-2, fe );
 
 		// Proceed until line break occurs
@@ -1655,18 +1693,13 @@ struct rIso2022 A_FINAL: public TextFileRPimpl
 					else if( *p==0x7B ){ GL = &G[1]; break; }
 				} // fall through...
 			default:
-				if( p+1>=end ) goto outofloop;
 				DoOutput( buf, p ); gWhat=1; break;
 			}
-		outofloop:
 
 		// If the end of the buffer contains half a DOS CRLF
-		if( p > fb && *(p-1)=='\r' && *p=='\n' )
+		if( p < fe && p > fb && *(p-1)=='\r' && *p=='\n' )
 			++p;
 		fb = p;
-
-		// end
-		return len;
 	}
 };
 
