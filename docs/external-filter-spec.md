@@ -385,7 +385,7 @@ set PATH=c:\usr\msys2\usr\bin;%PATH% & tac
 
 ### Implementation Notes
 
-- Dialog: ListViewベースの履歴管理 UI と入力フィールド、制御ボタンを含むダイアログ（`DlgImpl` 継承）
+- Dialog: contains a ListView-based history management UI, an input field and control buttons (derives from `DlgImpl`).
 - Use `CreateProcess` with anonymous pipes connected to stdin/stdout/stderr.
 - Block UI during filter execution (to prevent corruption of the edit buffer).
 - Use threads to avoid pipe buffer deadlock:

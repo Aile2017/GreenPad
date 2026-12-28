@@ -1,6 +1,6 @@
 # Search System Concerns — Analysis
 
-Analysis of the search-related concerns listed in `懸念.md` §3.
+Analysis of the search-related concerns listed in `concerns.md` §3.
 The concern is that "backward search and replacement expansion are handled in a
 scattered way" across the three search engines (plain, built-in regex, PCRE2).
 

@@ -1,147 +1,147 @@
-# キー割り当て(キーマップ)仕様
+# Key Map Specification
 
-状態: 実装済み (2026-12-28)。実装は `KeyMap.cpp` / `KeyMap.h` と `GpMain.cpp`。
+Status: implemented (2026-12-28) in `KeyMap.cpp` / `KeyMap.h` and `GpMain.cpp`.
 
-キーと機能の対応を定義ファイルで変更できるようにする。WordStar の `Ctrl+K S` のような 2 ストロークキーにも対応する。
+The assignment of keys to functions can be changed with a definition file. Two-stroke keys such as WordStar's `Ctrl+K S` are supported too.
 
-## 1. 範囲
+## 1. Scope
 
-対象:
-- 既存のコマンド(メニュー、アクセラレータの機能)
-- カーソル移動・編集キー(現在 `CurEvHandler::on_key()` に固定されているもの)
-- 追加機能 5 件(5.3)
+In scope:
+- Existing commands (the functions of the menus and accelerators)
+- Cursor movement and editing keys (previously fixed in `CurEvHandler::on_key()`)
+- Five additional functions (5.3)
 
-対象外:
-- WordStar のブロック操作(`Ctrl+K B` / `K` / `C` / `V` など)
-- 通常の文字入力、ダイアログ内のキー、`Alt+F` などのメニュー操作
-- 3 打以上のキー、記号キー(キーボード配列で位置が変わるため)
-- キー割り当ての編集画面
+Out of scope:
+- WordStar block operations (`Ctrl+K B` / `K` / `C` / `V` and so on)
+- Normal text input, keys inside dialogs, and menu access such as `Alt+F`
+- Keys with three or more strokes, and symbol keys (their position depends on the keyboard layout)
+- A screen to edit the key assignments
 
-## 2. 定義ファイル
+## 2. Definition File
 
-- 場所: `GreenPad.exe` と同じフォルダの `key\<名前>.key`
-- 選択: `GreenPad.ini` の共通設定に `KeyMap=<名前>`。空または項目なしなら内蔵の標準割り当てを使う。次の起動から反映
-- `<名前>` に使えるのは英数字、`-`、`_` のみ(フォルダの外を指定させない)
-- 文字コードは UTF-8(BOM は許容)、256KB まで。`;` または `#` から行末まではコメント
-- GreenPad はこのファイルに書き込まない
-- 標準と同じ内容の `key\default.key` を同梱する。独自の定義を作るときの元にするためのもので、消したり壊したりしても内蔵の標準割り当てには影響しない
+- Location: `key\<name>.key` in the same folder as `GreenPad.exe`
+- Selection: `KeyMap=<name>` in the common settings of `GreenPad.ini`. If it is empty or missing, the built-in standard assignments are used. Takes effect at the next start
+- `<name>` can only contain letters, digits, `-` and `_` (so that it can not point outside the folder)
+- UTF-8 (a BOM is accepted), up to 256 KB. Everything from `;` or `#` to the end of the line is a comment
+- GreenPad never writes to this file
+- `key\default.key`, with the same contents as the standard assignments, is bundled as a starting point for custom definitions. Deleting or breaking it does not affect the built-in standard assignments
 
 ```ini
-; キー = 機能名
+; key = function
 Ctrl+E   = CursorUp
 Ctrl+K S = SaveFile
 F6       = None
 ```
 
-### 2.1 キーの書き方
-- 修飾キーは `Ctrl` `Shift` `Alt` を `+` でつなぐ。1 打目と 2 打目は空白で区切る
-- キー名: `A`〜`Z`、`0`〜`9`、`F1`〜`F24`、`Enter` `Esc` `Tab` `Space` `Backspace` `Delete` `Insert` `Home` `End` `PageUp` `PageDown` `Up` `Down` `Left` `Right`
-- `Delete` は `Del`、`Insert` は `Ins` とも書ける
-- キー名と機能名の大文字・小文字は区別しない
-- 2 ストロークの 1 打目には `Ctrl` または `Alt` を含むキーか、`F1`〜`F24` だけを使える
-- 修飾なし、または `Shift` だけの文字・数字・`Space` は、1 打のキーとして定義できない(文字入力を妨げるため)
-- 2 打目には修飾を書かない。書かれていても `Ctrl` と `Shift` は無視する。`Alt` と、取り消しに使う `Esc` は誤りとする
+### 2.1 Writing Keys
+- Join the modifiers `Ctrl`, `Shift` and `Alt` with `+`. Separate the first and second strokes with a blank
+- Key names: `A`-`Z`, `0`-`9`, `F1`-`F24`, `Enter` `Esc` `Tab` `Space` `Backspace` `Delete` `Insert` `Home` `End` `PageUp` `PageDown` `Up` `Down` `Left` `Right`
+- `Delete` can also be written `Del`, and `Insert` can be written `Ins`
+- Key names and function names are not case-sensitive
+- The first stroke of a two-stroke key must include `Ctrl` or `Alt`, or be one of `F1`-`F24`
+- Letters, digits and `Space` without modifiers, or with `Shift` only, can not be defined as one-stroke keys (they would get in the way of typing)
+- Do not write modifiers for the second stroke. `Ctrl` and `Shift` are ignored if present. `Alt`, and `Esc` (which is used to cancel), are errors
 
-### 2.2 優先順位
-1. 内蔵の標準割り当てを読み込む
-2. 定義ファイルの行を上から順に適用する。同じキーは後の行が優先
-3. `None` はそのキーの割り当てを消す。押しても何も起きなくなる
-4. 2 ストロークの 1 打目になったキーの、1 打での割り当ては無効になる(例: `Ctrl+K S` を定義すると、標準の `Ctrl+K` = 行末まで削除は無効)
-5. 定義ファイルの中で、同じキーを 1 打の機能と 1 打目の両方に使った場合は誤りとし、1 打の行を無視する
+### 2.2 Precedence
+1. The built-in standard assignments are loaded
+2. The lines of the definition file are applied from top to bottom. For the same key, the last line wins
+3. `None` removes the assignment of the key. Pressing it then does nothing
+4. When a key becomes the first stroke of a two-stroke key, its one-stroke assignment is disabled (for example, defining `Ctrl+K S` disables the standard `Ctrl+K`, delete to the end of the line)
+5. If the definition file uses the same key both as a one-stroke key and as a first stroke, it is an error and the one-stroke line is ignored
 
-### 2.3 誤りの扱い
-- 誤った行だけを無視し、残りは適用する
-- 起動時に、ファイル名、行番号、内容をまとめて 1 回だけ表示する(多い場合は先頭の数件と総数)
-- 指定したファイルがない場合もその旨を表示し、標準割り当てで起動する
+### 2.3 Errors
+- Only the lines with errors are ignored. The rest is applied
+- The file name, line numbers and contents are shown together, once, at startup (if there are many, the first few and the total number)
+- If the specified file does not exist, this is reported too and GreenPad starts with the standard assignments
 
-## 3. 2 ストロークの動作
-- 1 打目を押すと待機状態になり、ステータスバー左端に `^K` などを表示する。時間制限はない
-- 2 打目は `Ctrl` を押したままでも離しても同じ
-- `Esc` または未定義のキーで取り消す。そのキーは入力も実行もしない
-- ウィンドウの切り替え、マウスのクリック、メニュー操作、IME の変換開始でも取り消す
-- `Ctrl` や `Shift` を単独で押しても取り消さない
-- キーを押し続けたときの自動の繰り返しは、待機中と 2 打目の直後には無視する
-- `Alt` との組み合わせを押すと待機を取り消し、そのキーは通常どおり処理する(メニュー操作など)
-- 日本語入力がオンでも、2 打目は IME に渡さずキーとして受け取る。変換中の文字列があるときは、キーマップの処理をせず IME を優先する
+## 3. Behavior of Two-Stroke Keys
+- The first stroke starts a waiting state, and `^K` or similar is shown at the left end of the status bar. There is no time limit
+- The second stroke is the same whether `Ctrl` is still held or released
+- `Esc` or an undefined key cancels. That key is neither typed nor executed
+- Switching windows, clicking the mouse, opening a menu and starting an IME composition also cancel
+- Pressing `Ctrl` or `Shift` alone does not cancel
+- Auto-repeat from holding a key down is ignored while waiting and right after the second stroke
+- A combination with `Alt` cancels the waiting state, and the key is then processed as usual (menu access and so on)
+- Even when the IME is on, the second stroke is taken as a key and is not passed to the IME. While there is text being composed, the IME has priority and the key map is not applied
 
-## 4. 他の機能との関係
-- メニュー右側のキー表示は、実際の割り当てから作る。複数ある場合は、定義ファイルで最初に書かれたもの、なければ標準で最初のもの。割り当てがなければ表示しない
-- メニューで選べない状態の機能は、キーでも実行しない(現在と同じ)
-- `Delete` メニューには `DeleteChar` のキーを表示する
-- 読み取り専用モードの `Q` `Esc` `Space` `Shift+Space` は固定。編集機能はどのキーでも無効。`Ctrl+Q` に割り当てがあるときは、そちらを優先する
-- 移動と選択は別の機能名とする。`Shift` を足しても自動では選択にならない
-- 検索ダイアログなどの別ウィンドウにフォーカスがあるときは、カーソル操作の割り当ては働かない
-- `Ctrl+Alt` の組み合わせは明示的に定義されたときだけ処理する(AltGr での文字入力を妨げないため)
+## 4. Relation to Other Features
+- The keys shown on the right side of the menus are made from the actual assignments. If there are several, the first one written in the definition file is shown, or else the first standard one. Nothing is shown if there is no assignment
+- Functions that can not be selected in the menu at the moment are not executed by keys either (same as before)
+- The `Delete` menu item shows the key of `DeleteChar`
+- `Q`, `Esc`, `Space` and `Shift+Space` in read-only mode are fixed. Editing functions are disabled whatever their key. If `Ctrl+Q` has an assignment, that assignment has priority
+- Moving and selecting are different functions. Adding `Shift` does not automatically select
+- The cursor functions do not work while another window, such as the find dialog, has the focus
+- `Ctrl+Alt` combinations are only processed when explicitly defined (so as not to get in the way of typing with AltGr)
 
-## 5. 機能名
+## 5. Function Names
 
-### 5.1 既存のコマンド
-| 分類 | 機能名 |
+### 5.1 Existing Commands
+| Category | Function names |
 |---|---|
-| ファイル | `NewFile` `OpenFile` `ReopenFile` `OpenElevated` `RefreshFile` `SaveFile` `SaveFileAs` `Print` `PageSetup` `SaveAndExit` `DiscardAndExit` `Exit` `QuickExit` |
-| 編集 | `Undo` `Redo` `Cut` `Copy` `Paste` `SelectAll` `DateTime` `InsertUnicode` `ExternalFilter` `DeleteToLineEnd` `DeleteToLineStart` `DeleteToFileEnd` `DeleteToFileStart` |
-| 検索 | `Find` `FindNext` `FindPrev` `JumpToLine` `TagJump` `SelectionLength` |
-| 表示 | `NoWrap` `WrapWidth` `WrapWindow` `ZoomReset` `ZoomIn` `ZoomOut` `ZoomDialog` `ChooseFont` `StatusBar` `LineNumber` `Underline` `ReadOnly` |
-| その他 | `Config` `ExternalCommand` `Help` `NextWindow` `PrevWindow` |
+| File | `NewFile` `OpenFile` `ReopenFile` `OpenElevated` `RefreshFile` `SaveFile` `SaveFileAs` `Print` `PageSetup` `SaveAndExit` `DiscardAndExit` `Exit` `QuickExit` |
+| Edit | `Undo` `Redo` `Cut` `Copy` `Paste` `SelectAll` `DateTime` `InsertUnicode` `ExternalFilter` `DeleteToLineEnd` `DeleteToLineStart` `DeleteToFileEnd` `DeleteToFileStart` |
+| Search | `Find` `FindNext` `FindPrev` `JumpToLine` `TagJump` `SelectionLength` |
+| View | `NoWrap` `WrapWidth` `WrapWindow` `ZoomReset` `ZoomIn` `ZoomOut` `ZoomDialog` `ChooseFont` `StatusBar` `LineNumber` `Underline` `ReadOnly` |
+| Others | `Config` `ExternalCommand` `Help` `NextWindow` `PrevWindow` |
 
-### 5.2 カーソル移動・編集(コマンド化するもの)
-| 移動 | 選択 |
+### 5.2 Cursor Movement and Editing (turned into commands)
+| Move | Select |
 |---|---|
 | `CursorUp` `CursorDown` `CursorLeft` `CursorRight` | `SelectUp` `SelectDown` `SelectLeft` `SelectRight` |
 | `WordLeft` `WordRight` | `SelectWordLeft` `SelectWordRight` |
 | `LineStart` `LineEnd` `FileStart` `FileEnd` | `SelectLineStart` `SelectLineEnd` `SelectFileStart` `SelectFileEnd` |
-| `CursorUp3` `CursorDown3`(3 行ずつ) | `SelectUp3` `SelectDown3` |
+| `CursorUp3` `CursorDown3` (three lines at a time) | `SelectUp3` `SelectDown3` |
 | `ScreenTop` `ScreenBottom` | `SelectScreenTop` `SelectScreenBottom` |
 | `PageUp` `PageDown` `MatchingBrace` | `SelectPageUp` `SelectPageDown` `SelectMatchingBrace` |
 
-編集: `DeleteChar` `DeleteCharBack` `DeleteWord` `DeleteWordBack` `ToggleInsert` `Indent` `Unindent`
+Editing: `DeleteChar` `DeleteCharBack` `DeleteWord` `DeleteWordBack` `ToggleInsert` `Indent` `Unindent`
 
-### 5.3 追加機能
-| 機能名 | 動作 | 見積もり |
+### 5.3 Additional Functions
+| Function name | Behavior | Estimate |
 |---|---|---|
-| `ScrollUp` / `ScrollDown` | カーソルを動かさずに 1 行スクロール | 既存の `ViewImpl::UpDown()` を呼ぶだけ |
-| `ScreenTop` / `ScreenBottom` | 画面の上端・下端の行へカーソルを移動 | 各 10〜20 行。表示位置から移動先を求める |
-| `DeleteLine` | カーソルのある行を改行ごと削除。複数行を選択中はその全行(選択が行頭で終わる場合、その行は含めない)。最終行では行の内容だけを削除 | 10〜20 行。1 回の「元に戻す」で戻る |
+| `ScrollUp` / `ScrollDown` | Scroll by one line without moving the cursor | Only calls the existing `ViewImpl::UpDown()` |
+| `ScreenTop` / `ScreenBottom` | Move the cursor to the first / last line on the screen | 10-20 lines each. The destination is computed from the scroll position |
+| `DeleteLine` | Delete the line with the cursor, including its line break. If several lines are selected, delete all of them (a line is not included if the selection ends at its start). On the last line, only the contents are deleted | 10-20 lines. Undone in one step |
 
-内蔵の標準割り当てでは、これらにキーを割り当てない。
+The built-in standard assignments do not assign keys to these.
 
-## 6. 付属の WordStar 風定義 `key\wordstar.key`
+## 6. Bundled WordStar Style Definition `key\wordstar.key`
 
-| キー | 機能 | キー | 機能 |
+| Key | Function | Key | Function |
 |---|---|---|---|
 | `Ctrl+E` / `X` | `CursorUp` / `CursorDown` | `Ctrl+Q S` / `D` | `LineStart` / `LineEnd` |
 | `Ctrl+S` / `D` | `CursorLeft` / `CursorRight` | `Ctrl+Q E` / `X` | `ScreenTop` / `ScreenBottom` |
 | `Ctrl+A` / `F` | `WordLeft` / `WordRight` | `Ctrl+Q R` / `C` | `FileStart` / `FileEnd` |
-| `Ctrl+R` / `C` | `PageUp` / `PageDown` | `Ctrl+Q F` / `A` | `Find`(検索・置換は同じダイアログ) |
+| `Ctrl+R` / `C` | `PageUp` / `PageDown` | `Ctrl+Q F` / `A` | `Find` (find and replace share one dialog) |
 | `Ctrl+W` / `Z` | `ScrollUp` / `ScrollDown` | `Ctrl+Q Y` | `DeleteToLineEnd` |
 | `Ctrl+G` | `DeleteChar` | `Ctrl+Q Delete` | `DeleteToLineStart` |
 | `Ctrl+T` / `Y` | `DeleteWord` / `DeleteLine` | `Ctrl+K S` | `SaveFile` |
 | `Ctrl+V` | `ToggleInsert` | `Ctrl+K D` / `X` | `SaveAndExit` |
-| `Ctrl+L` | `FindNext` | `Ctrl+K Q` | `Exit`(未保存なら確認する) |
+| `Ctrl+L` | `FindNext` | `Ctrl+K Q` | `Exit` (asks if there are unsaved changes) |
 | `Ctrl+U` | `Undo` | `Ctrl+K P` | `Print` |
-| | | `Ctrl+K A` | `SelectAll`(`Ctrl+A` が使えなくなるため) |
+| | | `Ctrl+K A` | `SelectAll` (because `Ctrl+A` is no longer available) |
 
-注意点:
-- `Ctrl+C` `V` `X` `Z` の意味が変わる。コピーなどは `Ctrl+Insert`、`Shift+Insert`、`Shift+Delete` を使う。`Redo` は `Ctrl+Shift+Z` に割り当てる
-- 外部フィルターは `Ctrl+G` が使えなくなるため、`Ctrl+K G` に割り当てる
-- 標準の `Ctrl+Shift+E`(保存せずに終了)が `Ctrl+E` の近くに残ると危険なので、`Ctrl+Shift+E` `X` `S` `D` `A` `F` `R` `C` は、対応する `Select...` に割り当てる
-- 標準の `Ctrl+Shift+U`(先頭まで削除)と `Ctrl+Shift+K`(末尾まで削除)も、`Ctrl+U` と `Ctrl+K` の近くにあって危険なので、`None` で無効にする
+Notes:
+- `Ctrl+C`, `V`, `X` and `Z` have different meanings. Use `Ctrl+Insert`, `Shift+Insert` and `Shift+Delete` to copy, paste and cut. `Redo` is assigned to `Ctrl+Shift+Z`
+- `Ctrl+G` is no longer available for the external filter, so it is assigned to `Ctrl+K G`
+- Leaving the standard `Ctrl+Shift+E` (discard and exit) next to `Ctrl+E` would be dangerous, so `Ctrl+Shift+E` `X` `S` `D` `A` `F` `R` `C` are assigned to the corresponding `Select...` functions
+- The standard `Ctrl+Shift+U` (delete to the start of the file) and `Ctrl+Shift+K` (delete to the end of the file) are also dangerous next to `Ctrl+U` and `Ctrl+K`, so they are disabled with `None`
 
-## 7. 実装方針
-1. カーソル操作と追加機能に `ID_CMD_*` を割り当て、`GreenPadWnd::on_command()` から呼ぶ
-2. 新しいクラス `KeyMap`(`KeyMap.cpp` / `.h`)に、標準割り当ての表、ファイルの読み込み、照合、キーの文字列化をまとめる。STL は使わない。`Makefiles/` の全ビルドファイルに追加する
-3. `GreenPadWnd::PreTranslateMessage()` の `TranslateAccelerator()` を `KeyMap` の照合に置き換える。標準の動作に合わせ、実行前に `WM_INITMENU` 相当の更新と、選択不可の確認をする
-4. 2 打目の `VK_PROCESSKEY` は `ImmGetVirtualKey()` で元のキーに戻す
-5. `CurEvHandler::on_key()` の固定処理は、`KeyMap` へ移した後に外す
-6. メニューの表示は、言語ファイルの適用後にタブ以降を置き換える。`.lng` とリソースのキー表記は変更しない
-7. 誤り表示の文言を 6 つの言語ファイルすべてに追加する
-8. `docs/keybindings.md` を更新する。`F5`(再読み込み)の記載は、以前に割り当てが外されているため削除する
+## 7. Implementation
+1. Give `ID_CMD_*` IDs to the cursor operations and additional functions, and call them from `GreenPadWnd::on_command()`
+2. A new class `KeyMap` (`KeyMap.cpp` / `.h`) holds the standard assignment table, file loading, matching and conversion of keys to text. No STL. Add it to all the build files in `Makefiles/`
+3. Replace `TranslateAccelerator()` in `GreenPadWnd::PreTranslateMessage()` with the `KeyMap` matching. As the standard function does, update the menu as for `WM_INITMENU` and check whether the item is grayed before executing
+4. Convert `VK_PROCESSKEY` in the second stroke back to the original key with `ImmGetVirtualKey()`
+5. Remove the fixed processing in `CurEvHandler::on_key()` after moving it to `KeyMap`
+6. Replace the part of the menu texts after the tab once the language file has been applied. The keys written in the `.lng` files and resources are not changed
+7. Add the error messages to all six language files
+8. Update `docs/keybindings.md`. Remove `F5` (reload), whose assignment was dropped earlier
 
-## 8. 受け入れ条件
-- `KeyMap` を指定しないとき、全キーの動作が現在と同じ
-- 付属の `default.key` の内容が、内蔵の標準割り当てと一致する
-- 付属の `wordstar.key` で、6 の表のすべてのキーが働く
-- 2 打目を `Ctrl` あり・なし、日本語入力オン・オフの全組み合わせで受け取れる
-- 取り消し時に、2 打目の文字が本文に入らない
-- 誤った行、長すぎる行、巨大なファイル、存在しないファイルで異常終了しない
-- 読み取り専用モードで、どの割り当てでも本文が変わらない
+## 8. Acceptance Criteria
+- Without `KeyMap`, all keys behave as before
+- The contents of the bundled `default.key` match the built-in standard assignments
+- With the bundled `wordstar.key`, all the keys in the table of section 6 work
+- The second stroke is accepted in all combinations of with / without `Ctrl` and IME on / off
+- After cancelling, the character of the second stroke is not entered in the text
+- Lines with errors, very long lines, huge files and missing files do not cause a crash
+- In read-only mode, no assignment changes the text

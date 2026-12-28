@@ -1,95 +1,106 @@
-# GreenPad AIチャット機能 設計検討ドキュメント
+# GreenPad AI Chat Feature: Design Study
 
-- ステータス: 検討中（実装未着手）
-- 対象: GreenPad（GreenStarへの展開は将来検討）
+- Status: under study (implementation not started)
+- Target: GreenPad (extending it to GreenStar will be considered in the future)
 
-## 1. 目的・概要
+## 1. Purpose and Overview
 
-編集中のファイルに対して、AIと対話しながら指示を出し、内容を操作（提案・挿入・置換など）できる
-チャットボックスをGreenPadに新設する。使用するAIサービスは利用者が選択できる汎用設計とし、
-少なくとも GitHub Copilot と Claude Code を利用可能にする。
+Add a chat box to GreenPad where the user can talk with an AI about the file being edited, give
+instructions, and have it work on the contents (suggest, insert, replace and so on). The design is
+generic so that the user can choose the AI service, and at least GitHub Copilot and Claude Code
+must be available.
 
-本ドキュメントは実装方針の検討結果をまとめたものであり、実装そのものはまだ着手しない。
+This document summarizes the results of studying the implementation approach. The implementation
+itself has not been started.
 
-## 2. 全体アーキテクチャ
+## 2. Overall Architecture
 
 ```
-+-----------------------------------------------------------+
-|                      GpMain (GreenPad)                    |
-|                                                             |
-|   +-------------------+        +--------------------------+ |
-|   |  EwEdit (editor)  |<------>|  EditorAgent (facade)    | |
-|   |  - getDoc()       |        |  - GetSelection()        | |
-|   |  - getView()      |        |  - GetFullText()         | |
-|   |  - getCursor()     |        |  - ApplyEdit(Command)    | |
-|   +-------------------+        +-----------+--------------+ |
-|                                             |                |
-|   +-------------------+        +-----------v--------------+ |
-|   |  ChatPane (新規UI) |<------>|  ChatController          | |
-|   |  - 入力欄/履歴表示 |        |  - プロンプト組立        | |
-|   +-------------------+        |  - 応答パース/差分適用   | |
-|                                 +-----------+--------------+ |
-|                                             |                |
-|                                 +-----------v--------------+ |
-|                                 |  IAiProvider (抽象IF)     | |
-|                                 +---+-----------------+----+ |
-|                                     |                   |    |
-|                     +---------------v--+   +-----------v---+ |
-|                     | HttpAiProvider    |   | ProcessAiProvider |
-|                     | (OpenAI/Azure等)  |   | (Copilot CLI /  | |
-|                     |  WinHTTP + JSON   |   |  Claude Code CLI)| |
-|                     +-------------------+   +-----------------+ |
-+-----------------------------------------------------------+
++------------------------------------------------------------------+
+|                         GpMain (GreenPad)                        |
+|                                                                  |
+|  +---------------------+        +-----------------------------+  |
+|  | EwEdit (editor)     |<------>| EditorAgent (facade)        |  |
+|  |  - getDoc()         |        |  - GetSelection()           |  |
+|  |  - getView()        |        |  - GetFullText()            |  |
+|  |  - getCursor()      |        |  - ApplyEdit(Command)       |  |
+|  +---------------------+        +--------------+--------------+  |
+|                                                |                 |
+|  +---------------------+        +--------------v--------------+  |
+|  | ChatPane (new UI)   |<------>| ChatController              |  |
+|  |  - input / history  |        |  - builds prompts           |  |
+|  +---------------------+        |  - parses responses and     |  |
+|                                 |    applies diffs            |  |
+|                                 +--------------+--------------+  |
+|                                                |                 |
+|                                 +--------------v--------------+  |
+|                                 | IAiProvider (abstract IF)   |  |
+|                                 +-----+----------------+------+  |
+|                                       |                |         |
+|                    +------------------v--+  +---------v--------+ |
+|                    | HttpAiProvider      |  | ProcessAiProvider| |
+|                    | (OpenAI/Azure etc.) |  | (Copilot CLI /   | |
+|                    |  WinHTTP + JSON     |  |  Claude Code CLI)| |
+|                    +---------------------+  +------------------+ |
++------------------------------------------------------------------+
 ```
 
-既存資産の再利用:
-- `editwing::doc::Document` の `Insert`/`Delete`/`Replace`/`MacroCommand`（`ewDoc.h`）を
-  そのまま編集適用の実行単位として使う。Undo/Redoは既存の仕組みに自動的に乗る。
-- `EwEdit::getDoc()`/`getView()`/`getCursor()`（`ewCtrl1.h`）を土台に、UIスレッド安全な
-  ファサード`EditorAgent`を新設する。
-- プロバイダの複数実装を切り替え可能にする発想は、`Search.h`の`Searchable`インタフェースを
-  `NSearch`/`RSearch`/`PcreSearch`が実装する既存パターンを踏襲する。
+Reuse of existing code:
+- Use `Insert`/`Delete`/`Replace`/`MacroCommand` of `editwing::doc::Document` (`ewDoc.h`) as they
+  are, as the unit for applying edits. Undo/Redo then works automatically with the existing mechanism.
+- Add a new facade, `EditorAgent`, that is safe with regard to the UI thread, on top of
+  `EwEdit::getDoc()`/`getView()`/`getCursor()` (`ewCtrl1.h`).
+- Switching between several provider implementations follows the existing pattern where
+  `NSearch`/`RSearch`/`PcreSearch` implement the `Searchable` interface of `Search.h`.
 
-## 3. コンポーネント詳細
+## 3. Component Details
 
-### 3.1 EditorAgent（編集操作ファサード）
+### 3.1 EditorAgent (facade for editing operations)
 
-役割: ChatController からの編集要求を、UIスレッド上で安全に `editwing` の Command 列へ変換して適用する。
+Role: safely convert the edit requests from ChatController into a sequence of `editwing` Commands on
+the UI thread, and apply them.
 
-想定インタフェース（設計イメージ、実装時に詳細化）:
-- `GetFullText(encoding指定なしのunicode文字列)`
-- `GetSelection(start, end)` … 行/列 or 文字オフセットなど外部向け座標系で返す
-- `ReplaceRange(start, end, newText)` … 内部的に `editwing::doc::Replace` を発行
-- `InsertAt(pos, text)` … `editwing::doc::Insert` を発行
-- `ApplyMacro(edits[])` … 複数編集を `MacroCommand` にまとめ1回のUndo単位にする
-- `on_text_update` 相当の変更通知を購読し、チャット側に「編集完了」を伝える
+Expected interface (a design sketch, to be detailed at implementation time):
+- `GetFullText(unicode string, no encoding specified)`
+- `GetSelection(start, end)` … returned in a coordinate system for external use, such as line/column
+  or character offset
+- `ReplaceRange(start, end, newText)` … issues `editwing::doc::Replace` internally
+- `InsertAt(pos, text)` … issues `editwing::doc::Insert`
+- `ApplyMacro(edits[])` … groups several edits into a `MacroCommand`, as a single Undo unit
+- Subscribe to change notifications equivalent to `on_text_update`, and tell the chat side that the
+  edit is complete
 
-注意点:
-- `DPos`はeditwing内部表現のため、外部（AI応答）とやり取りする座標系（行番号+列番号、または
-  文字オフセット）との相互変換層が必要。
-- `Insert`/`Delete`/`Replace`を連続適用する場合、位置ずれは自動調整されない
-  （`ewDoc.h`のコメントに明記）ため、`EditorAgent`側で位置計算を行う。
-- 呼び出しは必ずUIスレッドで実行する。AI応答はバックグラウンドスレッド/非同期I/Oで届くため、
-  `PostMessage`等でUIスレッドにマーシャリングする。
+Notes:
+- `DPos` is an internal representation of editwing, so a layer is needed to convert to and from the
+  coordinate system used with the outside (AI responses): line number + column number, or character
+  offset.
+- When applying `Insert`/`Delete`/`Replace` in succession, shifted positions are not adjusted
+  automatically (as stated in a comment in `ewDoc.h`), so `EditorAgent` calculates the positions.
+- Calls must always be made on the UI thread. AI responses arrive through a background thread or
+  asynchronous I/O, so marshal them to the UI thread with `PostMessage` or similar.
 
-### 3.2 ChatPane（チャットUI）
+### 3.2 ChatPane (chat UI)
 
-- ドッキング可能なペイン、またはモードレスダイアログとして新設。
-- 入力欄、会話履歴表示、実行中インジケータ、プロバイダ選択UI、適用/差し戻しボタンを持つ。
-- 既存の言語ファイル(`lang/`)の仕組みに合わせ、表示文字列は`LangManager`経由でローカライズする。
+- Added as a dockable pane or a modeless dialog.
+- Has an input box, the conversation history, a busy indicator, a provider selection UI, and
+  apply / revert buttons.
+- Display strings are localized through `LangManager`, following the existing language file (`lang/`)
+  mechanism.
 
 ### 3.3 ChatController
 
-- ChatPaneからの入力を受け、プロンプトを組み立てて`IAiProvider`に渡す。
-- AI応答を受信し、以下のいずれかとして解釈する:
-  - 通常の会話テキスト（チャット履歴に表示するだけ）
-  - 編集指示（構造化フォーマット、例: JSON diff や `<edit>` タグ等）→ `EditorAgent`へ適用要求
-- 編集指示を即時適用するか、プレビュー後にユーザー承認を経て適用するかは要検討
-  （事故防止の観点から「提案→承認→適用」をデフォルトに、設定で自動適用を許可する案が妥当）。
+- Receives the input from ChatPane, builds the prompt and passes it to `IAiProvider`.
+- Receives the AI response and interprets it as one of the following:
+  - Normal conversation text (only shown in the chat history)
+  - Edit instructions (a structured format, such as a JSON diff or `<edit>` tags) → requests
+    `EditorAgent` to apply them
+- Whether to apply edit instructions immediately, or after a preview and approval by the user, needs
+  further study (to prevent accidents, a reasonable plan is to make "suggest → approve → apply" the
+  default and allow automatic application with a setting).
 
-### 3.4 IAiProvider（AIプロバイダ抽象インタフェース）
+### 3.4 IAiProvider (abstract AI provider interface)
 
-最小契約（イメージ）:
+Minimum contract (sketch):
 ```
 class IAiProvider {
 public:
@@ -99,72 +110,85 @@ public:
 };
 ```
 
-- `ChatRequest`: メッセージ履歴、モデル名、パラメータ（temperature等、プロバイダにより無視可）
-- `ChatResponseHandler`: ストリーミングのトークン/チャンクをコールバックで受け取るハンドラ
-  （UIスレッドへの受け渡しは呼び出し側で行う）
+- `ChatRequest`: message history, model name and parameters (temperature and others, which a provider
+  may ignore)
+- `ChatResponseHandler`: a handler that receives streaming tokens / chunks through callbacks
+  (the caller is responsible for passing them to the UI thread)
 
-実装は大きく2系統に分かれる。
+The implementations fall into two main families.
 
-#### (A) HttpAiProvider 系（OpenAI / Azure OpenAI など汎用API）
-- 通信: WinHTTP API（`winhttp.dll`、OS標準、追加DLL不要。STL/例外/RTTI不使用方針と両立）。
-- JSON: 軽量な単一ヘッダ相当のCライブラリを`pcre2`/`libchardet`同様に外部ライブラリとして
-  ワークスペースに追加するか、必要フィールドが限定的であれば自作の簡易パーサで対応。
-- ストリーミング: SSE(Server-Sent Events)をWinHTTPの非同期/チャンク受信で処理。
-- 設定: エンドポイントURL、APIキー、モデル名を`ConfigManager`にプロファイル単位で保存。
-- 多くのOpenAI互換サービス（Ollama、LM Studio、OpenRouter等）は共通スキーマのため、
-  「OpenAI互換アダプタ」1本でかなりの範囲をカバーできる。Anthropic APIやGemini APIは
-  スキーマが異なるため個別アダプタが必要。
+#### (A) HttpAiProvider family (generic APIs such as OpenAI / Azure OpenAI)
+- Communication: the WinHTTP API (`winhttp.dll`, part of the OS, no additional DLL. Compatible with
+  the policy of not using STL, exceptions or RTTI).
+- JSON: either add a lightweight C library, comparable to a single header, to the workspace as an
+  external library like `pcre2`/`libchardet`, or write a simple parser if the required fields are
+  limited.
+- Streaming: process SSE (Server-Sent Events) with asynchronous / chunked reception in WinHTTP.
+- Settings: save the endpoint URL, API key and model name per profile in `ConfigManager`.
+- Many OpenAI-compatible services (Ollama, LM Studio, OpenRouter and others) share a common schema,
+  so a single "OpenAI-compatible adapter" can cover a considerable range. The Anthropic API and the
+  Gemini API have different schemas and need individual adapters.
 
-#### (B) ProcessAiProvider 系（GitHub Copilot CLI / Claude Code CLI）
-- GitHub Copilot、Claude Codeともに「第三者アプリ向けの汎用チャット補完HTTP API」は
-  公式には提供されていない（Copilot REST APIは管理/利用状況取得用、Copilot Extensionsは
-  GitHub Chat UI内で完結する仕組み）。
-- 現実的な連携方法は、ローカルにインストール・認証済みのCLIを**外部プロセスとして起動**し、
-  標準入出力をパイプで受け渡す方式。
-  - Claude Code: `claude -p "プロンプト" --output-format stream-json` 等のヘッドレスモードが
-    公式に提供されており、構造化出力・ストリーミング出力に対応。
-  - GitHub Copilot CLI: 同様にCLIへプロンプトを渡し標準出力を受け取る想定
-    （非対話呼び出しの詳細仕様は導入時に要確認）。
-- 実装: `CreateProcess` + 匿名パイプで子プロセスの標準入出力を接続し、非同期に読み取って
-  ストリーミング表示に反映する。プロセスの生存確認・キャンセル（`Cancel()`実行時のプロセス終了）
-  も本アダプタの責務とする。
-- 前提条件: 利用者自身がそれぞれのCLIをインストール・ログイン（サブスクリプション契約）済みで
-  あること。GreenPad側でOAuth等の認証フローそのものは代行しない想定。
+#### (B) ProcessAiProvider family (GitHub Copilot CLI / Claude Code CLI)
+- Neither GitHub Copilot nor Claude Code officially provides a "generic chat completion HTTP API for
+  third-party applications" (the Copilot REST API is for management and usage information, and Copilot
+  Extensions work entirely within the GitHub Chat UI).
+- The realistic way to integrate them is to **start the locally installed and authenticated CLI as an
+  external process** and exchange standard input and output through pipes.
+  - Claude Code: a headless mode such as `claude -p "prompt" --output-format stream-json` is officially
+    provided, and supports structured and streaming output.
+  - GitHub Copilot CLI: similarly expected to take a prompt on the CLI and return standard output
+    (the detailed specification of non-interactive calls must be checked at introduction time).
+- Implementation: connect the standard input and output of the child process with `CreateProcess` and
+  anonymous pipes, and read asynchronously to update the streaming display. This adapter is also
+  responsible for checking that the process is alive and for cancelling (terminating the process when
+  `Cancel()` is called).
+- Prerequisite: the user has already installed and logged in to each CLI (with a subscription).
+  GreenPad is not expected to perform authentication flows such as OAuth on behalf of the user.
 
-### 3.5 設定管理
+### 3.5 Settings
 
-- `ConfigManager`にAIプロバイダ関連の設定セクションを追加。
-  - プロバイダ一覧（種別: Http/Process、表示名、エンドポイントorコマンドパス、APIキー、モデル名等）
-  - 既定使用プロバイダ
-  - 自動適用の可否（前述の「提案→承認→適用」設定）
-- APIキーの平文保存の可否は要検討事項（Windows DPAPIによる暗号化保存等の代替案あり）。
+- Add a section for AI provider settings to `ConfigManager`.
+  - List of providers (type: Http/Process, display name, endpoint or command path, API key, model name
+    and so on)
+  - Default provider
+  - Whether to allow automatic application (the "suggest → approve → apply" setting above)
+- Whether API keys may be saved as plain text needs further study (there are alternatives such as
+  encrypted storage with Windows DPAPI).
 
-## 4. データフロー（例: 「この関数をリファクタリングして」）
+## 4. Data Flow (example: "Refactor this function")
 
-1. ユーザーがChatPaneに指示を入力し送信。
-2. ChatControllerが`EditorAgent`経由で選択範囲/カーソル周辺のテキストを取得しプロンプトに含める。
-3. 設定で選ばれた`IAiProvider`実装（例: ProcessAiProvider = Claude Code）にリクエストを送信。
-4. ストリーミング応答をChatPaneの会話欄にリアルタイム表示。
-5. 応答内に編集指示（構造化フォーマット）が含まれる場合、ChatControllerが差分を抽出。
-6. プレビュー表示 → ユーザー承認 → `EditorAgent.ApplyMacro()`で`MacroCommand`として一括適用。
-7. 適用結果は既存のUndo/Redoチェーンに1操作として記録される。
+1. The user enters an instruction in ChatPane and sends it.
+2. ChatController gets the selection or the text around the cursor through `EditorAgent` and includes
+   it in the prompt.
+3. The request is sent to the `IAiProvider` implementation chosen in the settings (for example,
+   ProcessAiProvider = Claude Code).
+4. The streaming response is shown in the conversation area of ChatPane in real time.
+5. If the response contains edit instructions (in the structured format), ChatController extracts the
+   diff.
+6. Preview → approval by the user → applied all at once as a `MacroCommand` with
+   `EditorAgent.ApplyMacro()`.
+7. The result is recorded as one operation in the existing Undo/Redo chain.
 
-## 5. 未確定・要検討事項
+## 5. Open Issues
 
-- 編集指示の応答フォーマット（AIにどう構造化出力させるか。プロバイダごとにプロンプト調整が必要）。
-- 自動適用 vs 承認制のデフォルト方針、および取り消し導線のUI設計。
-- ファイル内容を外部AIサービスに送信することのプライバシー/セキュリティ方針
-  （社外秘ファイルを扱う利用者への注意喚起、送信範囲の制限オプション等）。
-- GitHub Copilot CLIの非対話呼び出し仕様の詳細確認（フラグ、出力フォーマット、認証状態の検出方法）。
-- APIキー等の秘匿情報の保存方式（平文 or DPAPI暗号化）。
-- GreenStarへの展開要否（`GsMain`側の対応、WordStarキー操作との競合有無）。
-- バイナリサイズ・依存関係方針との整合（JSON/HTTP関連ライブラリ追加時の許容サイズ増）。
+- The response format for edit instructions (how to make the AI produce structured output; prompts must
+  be adjusted for each provider).
+- Whether automatic application or approval is the default, and the UI design for undoing.
+- The privacy / security policy for sending file contents to external AI services (warnings for users
+  who handle confidential files, options to limit what is sent, and so on).
+- Checking the details of non-interactive calls of the GitHub Copilot CLI (flags, output format, how to
+  detect the authentication state).
+- How to store secrets such as API keys (plain text or DPAPI encryption).
+- Whether to extend this to GreenStar (support in `GsMain`, conflicts with WordStar key operations).
+- Consistency with the policy on binary size and dependencies (acceptable size increase when adding
+  JSON/HTTP libraries).
 
-## 6. 次のステップ（実装着手前に合意すべき事項）
+## 6. Next Steps (to agree on before starting the implementation)
 
-1. 編集指示の応答フォーマット仕様を確定する。
-2. 承認制/自動適用のデフォルト方針を決定する。
-3. `IAiProvider`の最小契約（メソッドシグネチャ）をレビューし確定する。
-4. JSON処理ライブラリの採否（自作 or 外部ライブラリ導入）を決定する。
-5. 上記が固まった時点で、段階的実装計画（EditorAgent → HttpAiProvider → ProcessAiProvider →
-   ChatPane/ChatControllerの順、など）を別途起票する。
+1. Decide the specification of the response format for edit instructions.
+2. Decide whether approval or automatic application is the default.
+3. Review and finalize the minimum contract (method signatures) of `IAiProvider`.
+4. Decide on JSON processing (own implementation or an external library).
+5. Once the above is settled, write a separate step-by-step implementation plan (for example in the
+   order EditorAgent → HttpAiProvider → ProcessAiProvider → ChatPane/ChatController).

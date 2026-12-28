@@ -1,160 +1,160 @@
-# セキュリティ点検結果
+# Security Review Results
 
-点検日: 2026-11-07 / 対象: main ブランチ (0c2737d 時点) / 方法: ソース目視レビュー(コード変更なし、動的テストなし)
+Review date: 2026-11-07 / Target: main branch (as of 0c2737d) / Method: manual source review (no code changes, no dynamic testing)
 
-今後の修正時の参照用。各項目の本文は点検時点の状態を記録している。修正したら「状態」欄を更新すること。
+A reference for future fixes. The text of each item records the state at the time of the review. Update the status when an item is fixed.
 
-## 点検範囲
+## Scope
 
-| 範囲 | 状況 |
-|------|------|
-| `GpExFilter.cpp`, `GpProc.h` | 全体を確認 |
-| `GpMain.cpp` | 起動処理、`CreateExternalProcess`, `BootNewProcess`, `on_openselection`, 管理者権限再起動を確認 |
-| `LangManager.cpp` | `Load`, `ParseValue`, `AutoLoad` を確認 |
-| `kilib/app.cpp`, `kilib/file.cpp`, `kilib/cmdarg.cpp` | DLL ロード、ファイルオープン、引数解析を確認 |
-| `editwing/ip_cursor.cpp` (Unicode 正規化), `ip_text.cpp` (読込バッファ) | 該当部分のみ |
-| `ConfigManager.cpp` | INI 読込部の一部のみ |
-| `kilib/textfile.cpp` | 全体を確認(2026-12-28、下記「追加点検」) |
-| `RSearch.cpp`, `PcreSearch.*`, `Search.cpp`, レイアウト/キーワード解析 | **未精査** |
+| Area | Status |
+|------|--------|
+| `GpExFilter.cpp`, `GpProc.h` | Reviewed completely |
+| `GpMain.cpp` | Reviewed startup, `CreateExternalProcess`, `BootNewProcess`, `on_openselection` and the elevated restart |
+| `LangManager.cpp` | Reviewed `Load`, `ParseValue` and `AutoLoad` |
+| `kilib/app.cpp`, `kilib/file.cpp`, `kilib/cmdarg.cpp` | Reviewed DLL loading, file opening and argument parsing |
+| `editwing/ip_cursor.cpp` (Unicode normalization), `ip_text.cpp` (read buffer) | Relevant parts only |
+| `ConfigManager.cpp` | Only part of the INI reading |
+| `kilib/textfile.cpp` | Reviewed completely (2026-12-28, see "Additional Review" below) |
+| `RSearch.cpp`, `PcreSearch.*`, `Search.cpp`, layout / keyword parsing | **Not reviewed in detail** at that time (see items 11-15) |
 
-## 指摘事項
+## Findings
 
-### 1. 言語ロケール指定にパス区切りを含められる(中) — 修正済み (2026-12-28)
-- 対応: `AutoLoad` で英数字と `-` `_` 以外を含む値を無視し、自動検出に戻す。
-- 場所: `GpMain.cpp` の `kmain()`(`-e<locale>` と INI `Language=` の取得)、`LangManager.cpp` `AutoLoad`(約 612-664 行)
-- 内容: ロケール値を検証せず `lang\<loc>.lng` に連結して読む。`-e..\..\x` で `lang` 外の任意ファイルを言語ファイルとして読める。
-- 影響: UI 文字列の差し替え。項目 2 と組み合わさると言語ファイル経由のメモリ破壊に繋がる。
-- 修正案: `\` `/` `:` `..` を含む値は拒否する。英数字と `-` `_` のみ許可。
+### 1. The language locale can contain path separators (medium) — fixed (2026-12-28)
+- Fix: `AutoLoad` ignores values with anything other than letters, digits, `-` and `_`, and falls back to automatic detection.
+- Location: `kmain()` in `GpMain.cpp` (reading `-e<locale>` and `Language=` from the INI), `AutoLoad` in `LangManager.cpp` (around lines 612-664)
+- Details: The locale is joined into `lang\<loc>.lng` and read without validation. `-e..\..\x` can read any file outside `lang` as a language file.
+- Impact: Replacement of UI strings. Combined with item 2, it leads to memory corruption through a language file.
+- Suggested fix: Reject values containing `\`, `/`, `:` or `..`. Allow only letters, digits, `-` and `_`.
 
-### 2. 言語ファイル文字列の固定長バッファへの無検査コピー(中) — 修正済み (2026-12-28)
-- 対応: コピーを `lstrcpyn` に変更。言語ファイル由来の書式は `wsprintf` に渡さず `LangManager::Format`(長さ制限付き、`%d` `%u` `%s` `%%` のみ解釈)で展開する。下記の要確認箇所と、点検時に漏れていた `Search.cpp` の `IDS_REPLACEALLDONE` も対応。言語ファイルのパスは長さを確認してから組み立てる。
-- 場所: `GpExFilter.cpp:179,186`(`wcscpy` → `TCHAR[32]`)
-- 内容: `.lng` の `IDS_EXFILTER_PINNED` / `IDS_EXFILTER_COMMAND` が 32 文字以上でスタック破壊。
-- 修正案: `lstrcpynW(dst, src, countof(dst))`。
-- 同種の要確認箇所:
-  - `GpExFilter.cpp:326,551,553` — `wsprintf(buf, fmt, ...)` の `fmt` が言語ファイル由来(書式文字列と出力長を制御できる)。`StringCchPrintf` 等で長さ制限し、書式指定子を検証する。
-  - `LangManager.cpp:634,650,659` — `wsprintfW(path[MAX_PATH], L"%s\\%s.lng", langDir, loc)`。長い exe パスで溢れる。
-  - `GpMain.cpp:2475` — `wsprintfW(langDir, ...)`。
-  - `ConfigManager.cpp:490` — `wsprintf(title, titleFmt, layFileName_)` のバッファ長は未確認。
+### 2. Unchecked copies of language file strings into fixed-size buffers (medium) — fixed (2026-12-28)
+- Fix: The copies now use `lstrcpyn`. Formats that come from a language file are no longer passed to `wsprintf`, but expanded with `LangManager::Format` (length-limited, only interprets `%d`, `%u`, `%s` and `%%`). The places to check listed below, and `IDS_REPLACEALLDONE` in `Search.cpp`, which the review had missed, were fixed too. The length of the language file path is checked before building it.
+- Location: `GpExFilter.cpp:179,186` (`wcscpy` into `TCHAR[32]`)
+- Details: The stack is corrupted if `IDS_EXFILTER_PINNED` / `IDS_EXFILTER_COMMAND` in a `.lng` file has 32 characters or more.
+- Suggested fix: `lstrcpynW(dst, src, countof(dst))`.
+- Similar places to check:
+  - `GpExFilter.cpp:326,551,553` — `fmt` in `wsprintf(buf, fmt, ...)` comes from a language file (which controls both the format string and the output length). Limit the length with `StringCchPrintf` or similar, and validate the format specifiers.
+  - `LangManager.cpp:634,650,659` — `wsprintfW(path[MAX_PATH], L"%s\\%s.lng", langDir, loc)`. Overflows with a long exe path.
+  - `GpMain.cpp:2475` — `wsprintfW(langDir, ...)`.
+  - `ConfigManager.cpp:490` — the buffer length of `wsprintf(title, titleFmt, layFileName_)` was not checked.
 
-### 3. DLL を名前だけで読み込み(中) — 修正済み (2026-12-28)
-- 対応: `App::LoadSysDLL`(`LOAD_LIBRARY_SEARCH_SYSTEM32`、未対応の Vista/7 ではフルパス)に統一。`SetDefaultDllDirectories` はシェル拡張への影響を避けるため不使用。点検時に漏れていた `version.dll` と、`pcre2-16.dll`(exe フォルダ限定に変更)も対応。
-- 場所: `editwing/ip_cursor.cpp:800`(`NORMALIZ.DLL`)、`kilib/app.cpp:116,126`(`OLE32.DLL`, `COMCTL32.DLL`)
-- 内容: フルパス指定・`SetDefaultDllDirectories` なし。`App::hasSysDLL()` は常に `true` を返す空実装。exe/作業フォルダの偽 DLL が優先される(DLL プランティング)。
-- 修正案: 起動直後に `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)`(Vista では KB2533623 が必要なので `GetProcAddress` で存在確認)、または `LoadLibraryEx(..., LOAD_LIBRARY_SEARCH_SYSTEM32)`。
+### 3. DLLs loaded by name only (medium) — fixed (2026-12-28)
+- Fix: All of them now use `App::LoadSysDLL` (`LOAD_LIBRARY_SEARCH_SYSTEM32`, or a full path on Vista/7 systems that do not support it). `SetDefaultDllDirectories` is not used, to avoid affecting shell extensions. `version.dll`, which the review had missed, and `pcre2-16.dll` (now loaded only from the exe folder) were fixed too.
+- Location: `editwing/ip_cursor.cpp:800` (`NORMALIZ.DLL`), `kilib/app.cpp:116,126` (`OLE32.DLL`, `COMCTL32.DLL`)
+- Details: No full path and no `SetDefaultDllDirectories`. `App::hasSysDLL()` is an empty implementation that always returns `true`. A fake DLL in the exe or working folder has priority (DLL planting).
+- Suggested fix: Call `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)` right after startup (Vista needs KB2533623, so check that it exists with `GetProcAddress`), or use `LoadLibraryEx(..., LOAD_LIBRARY_SEARCH_SYSTEM32)`.
 
-### 4. `cmd.exe` を名前だけで起動(低〜中) — 修正済み (2026-12-28)
-- 対応: `CreateExternalProcess` で、`cmd` / `cmd.exe` で始まるコマンドはシステムディレクトリの `cmd.exe` をフルパスで起動する。`PATH` 先頭追加は仕様として残し、前提を `external-filter-spec.md` に明記。
-- 場所: `GpExFilter.cpp:425`、`GpMain.cpp:148`(`CreateExternalProcess`)
-- 内容: `CreateProcess(NULL, "cmd.exe /c ...")` は exe のフォルダを先に検索する。さらに子プロセスの `PATH` 先頭に GreenPad のフォルダを追加している(これは仕様: ポータブルなツールを同梱できるようにするため)。
-- 影響: GreenPad のフォルダが他者に書き込める場合、偽の `cmd.exe` 等が実行される。
-- 修正案: `%ComSpec%` またはシステムディレクトリからのフルパスで起動する。`PATH` 先頭追加は仕様として残すなら、ドキュメントに前提(フォルダは信頼できる場所)を明記する。
+### 4. `cmd.exe` started by name only (low to medium) — fixed (2026-12-28)
+- Fix: `CreateExternalProcess` starts commands beginning with `cmd` / `cmd.exe` with the full path of `cmd.exe` in the system directory. Prepending to `PATH` is kept by design, and the assumption is documented in `external-filter-spec.md`.
+- Location: `GpExFilter.cpp:425`, `GpMain.cpp:148` (`CreateExternalProcess`)
+- Details: `CreateProcess(NULL, "cmd.exe /c ...")` searches the exe folder first. In addition, the GreenPad folder is prepended to the `PATH` of the child process (this is by design, so that portable tools can be bundled).
+- Impact: If others can write to the GreenPad folder, a fake `cmd.exe` or other program is executed.
+- Suggested fix: Start it with `%ComSpec%` or a full path from the system directory. If prepending to `PATH` stays by design, document the assumption that the folder is a trusted location.
 
-### 5. 外部フィルター出力バッファの 32 ビット計算(低) — 修正済み (2026-12-28)
-- 対応: stdout は 256MB を上限とし、超過時は本文を変更せずエラー表示。stderr は 64KB まで保持し残りは読み捨てる。バッファ拡張の失敗時に、途中で切れた出力で本文を置き換えていた問題も修正。
-- 場所: `GpExFilter.cpp:488`(stdout)、`GpExFilter.cpp:54`(stderr)
-- 内容: `DWORD` の `cap * 2 + n` がオーバーフローすると不正サイズで `HeapReAlloc` 後に `memcpy`。約 2GB 超の出力が必要なため発生確率は低い。
-- 修正案: 出力サイズに上限(例: 256MB)を設け、超えたら打ち切ってエラー表示。
+### 5. 32-bit size calculation of the external filter output buffer (low) — fixed (2026-12-28)
+- Fix: stdout is limited to 256 MB. Above that, the text is not changed and an error is shown. Up to 64 KB of stderr are kept and the rest is discarded. Also fixed: when growing the buffer failed, the text was replaced with truncated output.
+- Location: `GpExFilter.cpp:488` (stdout), `GpExFilter.cpp:54` (stderr)
+- Details: If the `DWORD` calculation `cap * 2 + n` overflows, `HeapReAlloc` is called with a wrong size, followed by `memcpy`. It needs more than about 2 GB of output, so it is unlikely.
+- Suggested fix: Set a limit on the output size (for example 256 MB), stop above it and show an error.
 
-## 追加点検: `kilib/textfile.cpp`(2026-12-28、eedc160 時点)
+## Additional Review: `kilib/textfile.cpp` (2026-12-28, as of eedc160)
 
-方法: 全体の目視に加え、入力直後にアクセス不可ページを置いた全 27 文字コードのランダム入力テスト、書き込み→読み戻しの一致テスト、GreenPad.exe での再現確認。行番号は点検時点のもの。
+Method: manual review of the whole file, plus random input tests of all 27 character encodings with an inaccessible page right after the input, write-and-read-back tests, and reproduction with GreenPad.exe. Line numbers are those at the time of the review.
 
-### 6. EUC-JP / ISO-2022 系で末尾の 1 文字が消える(高・データ破壊) — 修正済み (2026-12-28)
-- 対応: 2 バイト文字がファイル末尾で切れている場合だけ特別扱い(U+FFFD に置換)し、それ以外は最後まで処理する。読み込みの一区切りが切替コードだけのとき、そこで読み込みが終わる問題も修正。
-- 場所: `rIso2022::ReadBuf`(1658 行 `if( p+1>=end ) goto outofloop;`)
-- 内容: 最後の 1 バイトを処理せずに終わる。対象は EUC-JP, ISO-2022-JP/KR/CN, HZ。多くは末尾の改行だが、改行で終わらないファイルでは最後の ASCII 文字が消える。
-- 影響: 開いて保存するだけでファイルが変わる。GreenPad.exe で確認(EUC-JP 900 → 899 バイト)。
-- 修正案: 2 バイト文字のときだけ次のバイトの有無を確認する。
+### 6. The last character disappears in EUC-JP / ISO-2022 encodings (high, data corruption) — fixed (2026-12-28)
+- Fix: Only a double-byte character cut off at the end of the file is treated specially (replaced with U+FFFD). Everything else is processed to the end. Also fixed: reading stopped when one read block contained only escape codes.
+- Location: `rIso2022::ReadBuf` (line 1658, `if( p+1>=end ) goto outofloop;`)
+- Details: It ends without processing the last byte. Affects EUC-JP, ISO-2022-JP/KR/CN and HZ. The last byte is usually a line break, but in files that do not end with one, the last ASCII character disappears.
+- Impact: Just opening and saving changes the file. Confirmed with GreenPad.exe (EUC-JP, 900 to 899 bytes).
+- Suggested fix: Check for the next byte only for double-byte characters.
 
-### 7. 保存時の書き込み失敗を検出しない(高・データ消失) — 修正済み (2026-12-28)
-- 対応: `FileW` が最初の書き込みエラーを記録し、`Close()` が結果を返す。`Save` は失敗時にエラー(`IDS_SAVEINCOMPLETE`)を表示し、未保存の状態を保つ(「保存して終了」でも終了しない)。壊れたファイルの再読み込みを促さないよう更新日時も取り直す。ファイルをロックして書き込みを失敗させ、GreenPad.exe で確認。
-- 関連修正: 外部フィルターの一時ファイルの書き込み失敗時は実行を中止(コード上の確認のみ)。`OpenByMyself` の書き込み可否の確認が、中身を消して開く `TextFileW` を使っていたため(空ファイルを BOM 付き文字コードで開くと BOM が書き込まれた)、消さない開き方に変更。
-- 追加対応(保存方式): 既存ファイルの上書きは、同じフォルダの一時ファイル(`gp*.tmp`)に全文を書き終えてから `ReplaceFile` で入れ替える(`CreateTempForReplace` / `ReplaceByTemp`)。一時ファイルの書き込みに失敗した場合、元のファイルは変更されない。ACL・属性・作成日時・代替ストリーム(Zone.Identifier など)は引き継ぐ。
-- 直接上書きに切り替える場合: リンク(シンボリック/ハード)、所有者が変わる場合、フォルダに作成権限がない場合、入れ替えに失敗した場合など。入れ替えに失敗した後の直接上書きにも失敗したときは、完成済みの一時ファイルを残して場所を表示する。
-- 残る制限: 一時ファイルを作れずに直接上書きし、それも途中で失敗した場合は、元の内容は戻らない(本文はエディタに残る)。
-- 場所: `kilib/file.cpp` `FileW::Flush`(228 行)、`Document::SaveFile`、`GreenPadWnd::Save`
-- 内容: `WriteFile` の戻り値を見ない。`CREATE_ALWAYS` で元の内容を消してから書くため、ディスク満杯やネットワーク切断で中身を失っても「保存済み」になる。コード上の確認のみで、実際の書き込み失敗は再現していない。
-- 修正案: 失敗を記録して `Save` でエラー表示し、変更フラグを残す。できれば一時ファイルに書いてから置き換える。
+### 7. Write failures are not detected when saving (high, data loss) — fixed (2026-12-28)
+- Fix: `FileW` records the first write error and `Close()` returns the result. On failure, `Save` shows an error (`IDS_SAVEINCOMPLETE`) and keeps the text marked as unsaved ("Save and Exit" does not exit either). The modification time is read again, so that the user is not asked to reload the damaged file. Confirmed with GreenPad.exe by locking the file to make writing fail.
+- Related fixes: The external filter is not run if writing its temporary file fails (checked in the code only). The check for write access in `OpenByMyself` used `TextFileW`, which empties the file when opening it (opening an empty file in an encoding with a BOM wrote the BOM to it). It now opens the file without emptying it.
+- Additional change (save method): To overwrite an existing file, the complete text is first written to a temporary file (`gp*.tmp`) in the same folder, which then replaces the original with `ReplaceFile` (`CreateTempForReplace` / `ReplaceByTemp`). If writing the temporary file fails, the original file is not changed. ACLs, attributes, the creation time and alternate streams (such as Zone.Identifier) are carried over.
+- Cases that switch to overwriting directly: links (symbolic / hard), when the owner would change, when there is no permission to create files in the folder, when the replacement fails, and others. If overwriting directly after a failed replacement fails too, the completed temporary file is kept and its location is shown.
+- Remaining limitation: If the temporary file can not be created, and overwriting directly then fails halfway, the original contents are not restored (the text stays in the editor).
+- Location: `FileW::Flush` in `kilib/file.cpp` (line 228), `Document::SaveFile`, `GreenPadWnd::Save`
+- Details: The return value of `WriteFile` is not checked. `CREATE_ALWAYS` empties the original before writing, so if the disk is full or the network is disconnected, the contents are lost and the file is still considered saved. Checked in the code only; an actual write failure was not reproduced at the time of the review.
+- Suggested fix: Record the failure, show an error in `Save` and keep the modified flag. If possible, write to a temporary file and then replace the original.
 
-### 8. 入力末尾を越える読み取り(中・クラッシュ) — 修正済み (2026-12-28)
-- 対応: 下記の全箇所に範囲確認を追加。全 27 文字コードのランダム入力テストで末尾越えが 0 件になり、対象外の 22 文字コードは復号結果が修正前と一致することを確認。
-- 内容: ファイルサイズが 4096 の倍数だと、末尾の次のページが無効なためアクセス違反で落ちる。最大でも数バイトの読み取りで、書き込みは起きない。
-- 場所:
-  - `rBasicUTF::ReadBuf`(387 行): 末尾が CR のとき `Eof()` を見ずに `PeekC()`。ISO-8859-1, UTF-16/32 など。通常のファイルでも起きる(CR 改行の UTF-16 など)。
-  - `rUtf1` / `rUtf9` / `rUtfOFSS` / `rUtfEBCDIC` の `PeekC`: 途中で切れた複数バイト文字。
-  - `rUtf7::fillbuf`(752 行): `Max(int(fb-fe),8)` は `Min(fe-fb,8)` の誤り。
-  - `rSCSU::GetChar`(857 行): `fb+skip>fe` は `>=` の誤り。
-  - `rIso2022::ReadBuf`(1664 行): `p==fe` で `*p` を読む。
-  - `CharNextGB18030`(1204 行): `p[2]`, `p[3]` を範囲確認なしで読む。
-- 影響: 自動判定で開く細工ファイル(UTF-7 / UTF-9 の BOM 付き 4096 バイト)と、CR で終わる 4096 バイトの UTF-16 ファイルで、GreenPad.exe が落ちることを確認。
+### 8. Reads past the end of the input (medium, crash) — fixed (2026-12-28)
+- Fix: Added range checks in all the places below. The random input tests of all 27 encodings no longer read past the end, and the decoding results of the 22 encodings not concerned match those before the fix.
+- Details: If the file size is a multiple of 4096, the page after the end is invalid and an access violation crashes the program. At most a few bytes are read, and nothing is written.
+- Location:
+  - `rBasicUTF::ReadBuf` (line 387): calls `PeekC()` without checking `Eof()` when the input ends with CR. ISO-8859-1, UTF-16/32 and others. It also happens with ordinary files (such as UTF-16 with CR line breaks).
+  - `PeekC` of `rUtf1` / `rUtf9` / `rUtfOFSS` / `rUtfEBCDIC`: multi-byte characters cut off halfway.
+  - `rUtf7::fillbuf` (line 752): `Max(int(fb-fe),8)` should be `Min(fe-fb,8)`.
+  - `rSCSU::GetChar` (line 857): `fb+skip>fe` should be `>=`.
+  - `rIso2022::ReadBuf` (line 1664): reads `*p` when `p==fe`.
+  - `CharNextGB18030` (line 1204): reads `p[2]` and `p[3]` without a range check.
+- Impact: Confirmed that GreenPad.exe crashes with crafted files opened by automatic detection (4096 bytes with a UTF-7 / UTF-9 BOM), and with a 4096-byte UTF-16 file ending with CR.
 
-### 9. 空または `+` だけのファイルを UTF-7 で開くと暴走(中・クラッシュ) — 修正済み (2026-12-28)
-- 対応: `rest` の初期値を 0 に変更。
-- 場所: `rUtf7`(初期値 `rest = -1`、719-789 行)
-- 内容: 復号する文字がないと `rest` が負のまま `Eof()` が偽になり、`buf[]` より前のメモリを読み続ける。`-c65000` 指定で GreenPad.exe が落ちることを確認。自動判定では起きない。
-- 修正案: `rest` の初期値を 0 にする。
+### 9. Opening an empty file, or one with only `+`, as UTF-7 runs away (medium, crash) — fixed (2026-12-28)
+- Fix: Changed the initial value of `rest` to 0.
+- Location: `rUtf7` (initial value `rest = -1`, lines 719-789)
+- Details: If there are no characters to decode, `rest` stays negative, `Eof()` becomes false, and memory before `buf[]` keeps being read. Confirmed that GreenPad.exe crashes with `-c65000`. It does not happen with automatic detection.
+- Suggested fix: Set the initial value of `rest` to 0.
 
-### 10. 軽微(低) — 修正済み (2026-12-28)
-- 対応: 下記 4 件をすべて修正。CR の直後の文字が欠ける問題は、全 27 文字コードを読み込みサイズ 24〜199 で読み比べて解消を確認(修正前は UTF-1/9、OFSS-UTF、UTF-EBCDIC、SCSU、BOCU-1 で発生)。`chardet` / MLang の失敗時の経路はコード上の確認のみ。
-- `PeekC()` が状態を変える形式(UTF-1/9/SCSU/BOCU-1 など)で、読み込み区切りの直前が CR だと次の文字が欠ける可能性がある。
-- `SCSU_slide` が静的変数で、前に開いたファイルのウィンドウ設定が次のファイルに残る。
-- `chardetAutoDetection` は `handleData` 失敗時に `destroy` を呼ばない(リーク)。
-- `MLangAutoDetection` は `DetectInputCodepage` の戻り値を見ずに結果配列を使う。
+### 10. Minor (low) — fixed (2026-12-28)
+- Fix: Fixed all four items below. For the missing character after CR, reading all 27 encodings with read sizes 24 to 199 and comparing the results confirmed that it is solved (before the fix it happened with UTF-1/9, OFSS-UTF, UTF-EBCDIC, SCSU and BOCU-1). The failure paths of `chardet` / MLang were checked in the code only.
+- In formats where `PeekC()` changes the state (UTF-1/9, SCSU, BOCU-1 and others), the next character may be lost if there is a CR right before the end of a read block.
+- `SCSU_slide` is a static variable, so the window settings of the previously opened file remain for the next file.
+- `chardetAutoDetection` does not call `destroy` when `handleData` fails (leak).
+- `MLangAutoDetection` uses the result array without checking the return value of `DetectInputCodepage`.
 
-### 問題が見つからなかったもの
-- 出力バッファへの書き込み超過はテスト中に一度も起きなかった。
-- UTF-8, Shift_JIS, GBK, Big5, UHC, Johab, CNS, cp1252, BOCU-1 では末尾越えの読み取りも検出されなかった。
+### No Problems Found
+- No write past the end of the output buffer happened during the tests.
+- No reads past the end were detected either for UTF-8, Shift_JIS, GBK, Big5, UHC, Johab, CNS, cp1252 and BOCU-1.
 
-## 追加点検: 正規表現・検索置換・設定・キーワード定義 (2026-12-28、すべて修正済み)
+## Additional Review: Regular Expressions, Replace, Settings and Keyword Definitions (2026-12-28, all fixed)
 
-### 11. `.kwd` 読み込みの範囲外書き込み(高・メモリ破壊)
-- `editwing/ip_parse.cpp` `Document::SetKeyword`: 1 行目が 5 文字以上のとき `flags[4]`、行コメント記号が 8 文字以上のとき `CommentStr_[8]` を越えて書き込む。
-- キーワード領域が不足すると `Keyword::New` の NULL を確認せずに使う(64 KB を超える定義、CR だけの改行)。65536 文字の記号では長さが 0 に桁あふれする。サイズ計算はファイル末尾を越えて読む。
-- 再現: 上記の各ファイルで GreenPad.exe が異常終了または無応答。対応: 範囲確認と、領域サイズの計算の修正。64 KB に収まらないキーワードは登録されない。
+### 11. Out-of-bounds writes when reading `.kwd` files (high, memory corruption)
+- `Document::SetKeyword` in `editwing/ip_parse.cpp`: writes past `flags[4]` if the first line has 5 characters or more, and past `CommentStr_[8]` if the line comment symbol has 8 characters or more.
+- If the keyword area is too small, the NULL from `Keyword::New` is used without a check (definitions over 64 KB, or CR-only line breaks). A symbol of 65536 characters overflows the length to 0. The size calculation reads past the end of the file.
+- Reproduction: GreenPad.exe crashes or hangs with each of these files. Fix: range checks and a corrected calculation of the area size. Keywords that do not fit in 64 KB are not registered.
 
-### 12. INI の長い値で範囲外書き込み(高・メモリ破壊)
-- `IniFile::GetStrinSect` が文字数をバイト数として `TS.alloc` に渡していた。12000 文字の `FilterCmd1` で起動時に異常終了。検索履歴の保存(`Search.h`)も同じ誤り。
-- 文書タイプ名が 64 文字以上のとき `GpStBar::dt_buf_` があふれる(異常終了を確認)。
-- `NewfileLB` を範囲確認なしで配列の添字に使用。`.kwd` / `.lay` の新規作成で長い名前のとき 4 文字あふれる。いずれも修正。
+### 12. Out-of-bounds writes with long INI values (high, memory corruption)
+- `IniFile::GetStrinSect` passed the number of characters to `TS.alloc` as the number of bytes. A `FilterCmd1` of 12000 characters crashed at startup. Saving the search history (`Search.h`) had the same mistake.
+- `GpStBar::dt_buf_` overflows if a document type name has 64 characters or more (crash confirmed).
+- `NewfileLB` was used as an array index without a range check. Creating a `.kwd` / `.lay` file with a long name overflowed by 4 characters. All fixed.
 
-### 13. 正規表現の「すべて置換」で `\1` などの結果が壊れる(高・データ破壊)
-- 置換文字列を解放した後に使っていたため、全行が別の行の内容で置換された。置換コマンドに所有権を渡すように修正。展開結果が大きすぎるときは、置換せずにエラーを表示。
+### 13. Regular expression "Replace All" gives wrong results with `\1` and similar (high, data corruption)
+- The replacement string was used after it had been freed, so all lines were replaced with the contents of another line. Fixed by passing the ownership to the replace command. If the expanded result is too large, nothing is replaced and an error is shown.
 
-### 14. 標準の正規表現エンジンの無応答・異常終了(中)
-- `RSearch.cpp`: `(a*)*b` で無限ループ、`(a|b|ab)*c` で処理時間が爆発、非常に長いパターンでスタックあふれ。文書タイプの判定に常に使われるため、INI の内容だけで起動しなくなる。
-- 対応: 各位置で状態を 1 回だけ調べる方式に変更。パターンは 4096 文字、括弧の入れ子は 200 まで(超えると一致なし)。末尾の `\$` を行末でなく文字として扱うように修正。ランダムな 6 万件を Python の `re` と照合し、空文字の繰り返しの解釈が異なる 2 件を除いて一致。
+### 14. Hangs and crashes of the built-in regular expression engine (medium)
+- `RSearch.cpp`: `(a*)*b` loops forever, the processing time of `(a|b|ab)*c` explodes, and very long patterns overflow the stack. It is always used to determine the document type, so the contents of the INI file alone can prevent GreenPad from starting.
+- Fix: Changed to a method that examines each state only once per position. Patterns are limited to 4096 characters and 200 nested parentheses (above that, nothing matches). A `\$` at the end is now treated as a character and not as the end of the line. 60,000 random cases were compared with Python's `re` and matched, except for 2 that differ in the interpretation of repeating an empty string.
 
-### 15. PCRE2 検索・通常検索(中)
-- 逆方向検索で長い行の処理時間が 2 乗になる(30 万文字の行で無応答)。対になっていないサロゲートを含む行は、一致があっても見つからない。修正済み。
-- 通常の逆方向検索が、開始位置ちょうどの一致を見落とし、行末を越えて読む。修正済み。
+### 15. PCRE2 search and plain search (medium)
+- The processing time of backward searches grows quadratically with long lines (hang with a line of 300,000 characters). Lines containing unpaired surrogates are not found even if there is a match. Fixed.
+- The plain backward search misses a match exactly at the start position, and reads past the end of the line. Fixed.
 
-### 16. 外部フィルターの出力が上限を超えたときの無応答(中)
-- `GpExFilter.cpp`: 上限超過時に `cmd.exe` だけを終了させていたため、出力先が閉じても動き続けるコマンドがあると、その終了を待って GreenPad が無応答になる(再現を確認)。
-- 対応: `cmd.exe` をジョブに入れ、そこから起動したものをまとめて終了させる。通常の終了時は何も止めない。
+### 16. Hang when the external filter output exceeds the limit (medium)
+- `GpExFilter.cpp`: Only `cmd.exe` was terminated when the limit was exceeded. If a command kept running after its output was closed, GreenPad waited for it and stopped responding (reproduced).
+- Fix: `cmd.exe` is put in a job, and everything started from it is terminated together. Nothing is stopped when the filter ends normally.
 
-### 17. 文字コードの自動判定で未初期化の変数を読む(低)
-- `kilib/textfile.cpp` `chardetAutoDetection`: 判定名の取得に失敗すると、初期化していない `charset` を比較に使う。空文字列で初期化するように修正。
+### 17. Uninitialized variable read in the automatic encoding detection (low)
+- `chardetAutoDetection` in `kilib/textfile.cpp`: If getting the detected name fails, the uninitialized `charset` is used in the comparison. Fixed by initializing it with an empty string.
 
-### 未対応で残るもの
-- PCRE2 で `(a|a)*b` のような指数的なパターンを使うと、PCRE2 の上限に達するまで行ごとに時間がかかる(利用者が入力したパターンのみ)。
-- 標準エンジンは `[ ]` の外の `-` `^` `]` を文字として扱わず、そこで解析を打ち切る(`\-` などは使える)。
-- SCSU の追加面(絵文字など)の動的ウィンドウは読み込めない(コード上の確認のみ)。
-- 画面を繰り返し取り込むと、文字の一部が欠けることがある(修正前から同じ頻度)。実画面で起きるかは未確認。
+### Remaining Issues
+- With PCRE2, exponential patterns such as `(a|a)*b` take time on each line until the PCRE2 limit is reached (only for patterns entered by the user).
+- The built-in engine does not treat `-`, `^` and `]` outside `[ ]` as characters, and stops parsing there (`\-` and similar can be used).
+- SCSU dynamic windows for the supplementary planes (such as emoji) can not be read (checked in the code only).
+- When the screen is captured repeatedly, part of the text is sometimes missing (as often as before the fixes). It is not known whether this happens on the real screen.
 
-## 確認済みで問題なしとしたもの
-- 外部フィルターで任意コマンドが実行されるのは仕様(`docs/external-filter-spec.md`)。INI の `FilterHistory`/`FilterPin` はダイアログに表示されるだけで、OK 押下まで実行されない。
-- `on_openselection` の URL 起動は `http(s)`/`ftp(s)` 接頭辞のみ `ShellExecute` に渡す。ユーザー操作が前提。
-- 外部フィルターの一時ファイルは `GetTempFileName` で作成(作成自体は安全)。選択テキストが平文で一時フォルダに残る点は注意(処理後に `DeleteFile` で削除)。
-- `BootNewProcess` / `-l` 付き起動の引数はダブルクォートで囲んでいる。パス中の `"` のエスケープは未確認。
-- `LangManager::AutoLoad` 内のロケール配列コピー(`normalized`, `reduced`, `langOnly`)は `LOCALE_NAME_MAX_LENGTH` 以内に収まるよう見える。
+## Checked and Considered Not a Problem
+- Running arbitrary commands with the external filter is by design (`docs/external-filter-spec.md`). `FilterHistory` / `FilterPin` from the INI are only shown in the dialog, and are not executed until OK is pressed.
+- `on_openselection` passes only URLs with an `http(s)` / `ftp(s)` prefix to `ShellExecute`. It requires a user action.
+- The temporary file of the external filter is created with `GetTempFileName` (the creation itself is safe). Note that the selected text stays in the temporary folder as plain text (it is deleted with `DeleteFile` afterwards).
+- The arguments of `BootNewProcess` and of starting with `-l` are enclosed in double quotes. Escaping of `"` in paths was not checked.
+- The copies into the locale arrays in `LangManager::AutoLoad` (`normalized`, `reduced`, `langOnly`) appear to fit in `LOCALE_NAME_MAX_LENGTH`.
 
-## 今後の点検候補(優先度順)
-1. (実施済み) `kilib/textfile.cpp` — 上記「追加点検」を参照。
-2. `editwing/ip_text.cpp` の読込バッファ、`kilib/file.cpp` の 32 ビット版サイズ処理。
-3. (実施済み) `RSearch.cpp`(自前正規表現)と `PcreSearch.*` — 巨大入力・悪意あるパターンでの処理時間とメモリ。
-4. (実施済み) レイアウト(`.lay`)・キーワード(`.kwd`)・INI の解析、`ConfigManager.cpp` の残り。
-5. 余裕があれば `-fsanitize=address,undefined` のビルドと、不正な `.lng` / テキストファイルを使ったファジング。
+## Candidates for Future Reviews (in order of priority)
+1. (Done) `kilib/textfile.cpp` — see "Additional Review" above.
+2. The read buffer in `editwing/ip_text.cpp`, and the size handling of the 32-bit version in `kilib/file.cpp`.
+3. (Done) `RSearch.cpp` (built-in regular expressions) and `PcreSearch.*` — processing time and memory with huge input and malicious patterns.
+4. (Done) Parsing of layouts (`.lay`), keywords (`.kwd`) and the INI, and the rest of `ConfigManager.cpp`.
+5. If time permits, a build with `-fsanitize=address,undefined`, and fuzzing with malformed `.lng` and text files.
 
-## 推奨する修正順
-項目 1〜5 はすべて修正済み。追加点検分の 6〜17 も修正済み。残りは「未対応で残るもの」と点検候補 2・5。
+## Recommended Order of Fixes
+Items 1-5 are all fixed. Items 6-17 from the additional reviews are fixed too. What remains is "Remaining Issues" and review candidates 2 and 5.

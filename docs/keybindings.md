@@ -20,7 +20,7 @@ F6       = None
 
 - With a two-stroke key such as `Ctrl+K S`, the first key alone (`Ctrl+K`) loses its own function. The status bar shows `^K` while waiting. `Esc` cancels.
 - Lines with errors are ignored and reported at startup.
-- All the function names are in the [key map specification](keymap-spec.md) (Japanese).
+- All the function names are in the [key map specification](keymap-spec.md).
 
 ---
 

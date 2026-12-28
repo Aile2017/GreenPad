@@ -1,6 +1,6 @@
 # External Filter Concerns — Analysis
 
-Analysis of the external-filter-related concerns listed in `懸念.md` §2–3.
+Analysis of the external-filter-related concerns listed in `concerns.md` §2–3.
 
 ---
 
