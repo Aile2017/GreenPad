@@ -124,6 +124,21 @@ private:
 };
 
 //=========================================================================
+//@{
+//	Safe overwrite: write a temporary file, then swap it with the original
+//
+//	CreateTempForReplace() makes an empty file next to fname. It returns
+//	false when fname should be overwritten in place instead (new file, link,
+//	read-only, not writable, other owner, no write access to the folder...).
+//	ReplaceByTemp() swaps the files, keeping ACL, attributes, creation time
+//	and alternate streams. On failure tmp still exists.
+//@}
+//=========================================================================
+
+bool CreateTempForReplace( const TCHAR* fname, TCHAR (&tmp)[MAX_PATH] );
+bool ReplaceByTemp( const TCHAR* fname, const TCHAR* tmp );
+
+//=========================================================================
 
 }      // namespace ki
 #endif // _KILIB_FILE_H_

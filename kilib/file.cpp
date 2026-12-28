@@ -346,3 +346,83 @@ void FileW::WriteInCodepageFromUnicode( int cp, const unicode* str, size_t len )
 	// We have room to write len bytes directly to the tail of the buffer.
 	bPos_ += ::WideCharToMultiByte( cp, 0, str, len, reinterpret_cast<char*>(buf_+bPos_), bremain, NULL, NULL ) ;
 }
+
+
+//=========================================================================
+
+static bool HasSameOwner( const TCHAR* a, const TCHAR* b )
+{
+	DWORD sa[64], sb[64], need; // Self-relative descriptor with one SID
+	PSID oa=NULL, ob=NULL;
+	BOOL def;
+	const bool ra = ::GetFileSecurity( a, OWNER_SECURITY_INFORMATION, sa, sizeof(sa), &need )
+	             && ::GetSecurityDescriptorOwner( sa, &oa, &def ) && oa;
+	const bool rb = ::GetFileSecurity( b, OWNER_SECURITY_INFORMATION, sb, sizeof(sb), &need )
+	             && ::GetSecurityDescriptorOwner( sb, &ob, &def ) && ob;
+	if( !ra || !rb )
+		return ra == rb; // No owners on this file system
+	return ::EqualSid( oa, ob ) != FALSE;
+}
+
+bool ki::CreateTempForReplace( const TCHAR* fname, TCHAR (&tmp)[MAX_PATH] )
+{
+	const DWORD attr = ::GetFileAttributes( fname );
+	if( attr == INVALID_FILE_ATTRIBUTES
+	 || (attr & (FILE_ATTRIBUTE_READONLY|FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)) )
+		return false;
+
+	// The folder may allow replacing a file that we may not write to,
+	// so check the file itself. Also look for hard links.
+	HANDLE h = ::CreateFile( fname, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL );
+	if( h == INVALID_HANDLE_VALUE )
+		return false;
+	BY_HANDLE_FILE_INFORMATION bi;
+	const bool plain = ::GetFileType( h ) == FILE_TYPE_DISK
+		&& ::GetFileInformationByHandle( h, &bi ) && bi.nNumberOfLinks == 1;
+	::CloseHandle( h );
+	if( !plain )
+		return false;
+
+	TCHAR dir[MAX_PATH];
+	TCHAR* name = NULL;
+	const DWORD len = ::GetFullPathName( fname, countof(dir), dir, &name );
+	if( len == 0 || len >= countof(dir) || !name )
+		return false;
+	for( const TCHAR* p=name; *p; ++p )
+		if( *p == TEXT(':') ) // Alternate stream
+			return false;
+	*name = TEXT('\0');
+
+	if( !::GetTempFileName( dir, TEXT("gp"), 0, tmp ) )
+		return false;
+	if( !HasSameOwner( fname, tmp ) )
+	{
+		::DeleteFile( tmp );
+		return false;
+	}
+	return true;
+}
+
+bool ki::ReplaceByTemp( const TCHAR* fname, const TCHAR* tmp )
+{
+	// The data must reach the disk before the swap does.
+	HANDLE h = ::CreateFile( tmp, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL );
+	if( h == INVALID_HANDLE_VALUE )
+		return false;
+	const BOOL synced = ::FlushFileBuffers( h );
+	::CloseHandle( h );
+	if( !synced )
+		return false;
+
+	const DWORD attr = ::GetFileAttributes( fname );
+	if( !::ReplaceFile( fname, tmp, NULL, 0, NULL, NULL ) )
+	{
+		// It can fail after having removed the original.
+		if( ::GetFileAttributes( fname ) != INVALID_FILE_ATTRIBUTES
+		 || !::MoveFile( tmp, fname ) )
+			return false;
+	}
+	if( attr != INVALID_FILE_ATTRIBUTES && attr != ::GetFileAttributes( fname ) )
+		::SetFileAttributes( fname, attr );
+	return true;
+}

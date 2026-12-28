@@ -44,6 +44,8 @@
 #define IDS_NOTFOUND_SELUP              32
 #define IDS_EXFILTER_TOOLARGE           33
 #define IDS_SAVEINCOMPLETE              34
+#define IDS_SAVEFAILED_KEPT             35
+#define IDS_SAVEFAILED_COPY             36
 
 #define IDR_MAIN                        103
 //#define IDD_OPENFILEHOOK                105

@@ -2310,6 +2310,23 @@ bool GreenPadWnd::AskToSave()
 	return true;
 }
 
+void GreenPadWnd::ShowSaveFailure( UINT msgId, DWORD err, const TCHAR* copy )
+{
+	edit_.getDoc().SetModifyFlag();
+
+	String msg = filename_ + TEXT("\n\n");
+	msg += RzsString(msgId).c_str();
+	if( copy )
+		msg += TEXT("\n"), msg += copy;
+	msg += TEXT("\n\nError #");
+	msg += SInt2Str(err).c_str();
+	TCHAR sys[256];
+	if( ::FormatMessage( FORMAT_MESSAGE_FROM_SYSTEM|FORMAT_MESSAGE_IGNORE_INSERTS,
+			NULL, err, 0, sys, countof(sys), NULL ) )
+		msg += TEXT(": "), msg += sys;
+	MsgBox( msg.c_str(), RzsString(IDS_SAVEERROR).c_str(), MB_OK|MB_ICONERROR );
+}
+
 bool GreenPadWnd::Save()
 {
 	int save_Csi;
@@ -2321,13 +2338,39 @@ bool GreenPadWnd::Save()
 
 	if (!save_Csi) save_Csi = ::GetACP(); // in case
 
-	{ // Reduce scope of tf
+	// First choice: write a temporary file and swap it with the original,
+	// so that a failure never damages the original.
+	TCHAR tmp[MAX_PATH];
+	bool saved = false, tmpComplete = false;
+	if( CreateTempForReplace( filename_.c_str(), tmp ) )
+	{
+		TextFileW tf( save_Csi, lb_ );
+		if( tf.Open( tmp ) )
+		{
+			if( !edit_.getDoc().SaveFile( tf ) )
+			{
+				DWORD err = GetLastError();
+				::DeleteFile( tmp );
+				ShowSaveFailure( IDS_SAVEFAILED_KEPT, err, NULL );
+				return false;
+			}
+			tmpComplete = true;
+			saved = ReplaceByTemp( filename_.c_str(), tmp );
+		}
+		if( !tmpComplete )
+			::DeleteFile( tmp );
+	}
+
+	if( !saved )
+	{	// Overwrite in place
 		TextFileW tf( save_Csi, lb_ );
 
 		if( !tf.Open( filename_.c_str() ) )
 		{
 			// Error!
 			DWORD err = GetLastError();
+			if( tmpComplete )
+				::DeleteFile( tmp );
 			String fnerror = filename_ + TEXT("\n\nError #");
 			fnerror += SInt2Str(err).c_str();
 			MsgBox( fnerror.c_str(), RzsString(IDS_SAVEERROR).c_str() );
@@ -2339,18 +2382,16 @@ bool GreenPadWnd::Save()
 			DWORD err = GetLastError();
 			// Do not offer to reload the damaged file.
 			old_filetime_ = filename_.getLastWriteTime();
-			String msg = filename_ + TEXT("\n\n");
-			msg += RzsString(IDS_SAVEINCOMPLETE).c_str();
-			msg += TEXT("\n\nError #");
-			msg += SInt2Str(err).c_str();
-			TCHAR sys[256];
-			if( ::FormatMessage( FORMAT_MESSAGE_FROM_SYSTEM|FORMAT_MESSAGE_IGNORE_INSERTS,
-					NULL, err, 0, sys, countof(sys), NULL ) )
-				msg += TEXT(": "), msg += sys;
-			MsgBox( msg.c_str(), RzsString(IDS_SAVEERROR).c_str(), MB_OK|MB_ICONERROR );
+			if( tmpComplete ) // Leave the complete copy to the user.
+				ShowSaveFailure( IDS_SAVEFAILED_COPY, err, tmp );
+			else
+				ShowSaveFailure( IDS_SAVEINCOMPLETE, err, NULL );
 			return false;
 		}
+		if( tmpComplete )
+			::DeleteFile( tmp );
 	}
+	edit_.getDoc().ClearModifyFlag();
 	UpdateWindowName();
 	// [Recently used files] Update
 	if( cfg_.AddMRU( filename_ ) )

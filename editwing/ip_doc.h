@@ -362,8 +362,8 @@ public:
 	void OpenFile( ki::TextFileR& tf );
 
 	//@{Save file //@}
-	//	Also closes tf. false if writing failed (see GetLastError());
-	//	the document is then marked as modified.
+	//	Also closes tf. false if writing failed (see GetLastError()).
+	//	Does not change the modified flag.
 	bool SaveFile( ki::TextFileW& tf );
 
 	//@{Discard contents //@}
@@ -428,6 +428,9 @@ public:
 
 	//@{ Modified? //@}
 	bool isModified() const;
+
+	//@{ Mark as modified until the next save //@}
+	void SetModifyFlag();
 
 	const unicode* getCommentStr() const { return CommentStr_; }
 

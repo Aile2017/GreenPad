@@ -239,6 +239,14 @@ void Document::ClearModifyFlag()
 		Fire_MODIFYFLAGCHANGE();
 }
 
+void Document::SetModifyFlag()
+{
+	bool b = urdo_.isModified();
+	urdo_.SavedNowhere();
+	if( b != urdo_.isModified() )
+		Fire_MODIFYFLAGCHANGE();
+}
+
 void Document::Undo()
 {
 	if( urdo_.isUndoAble() )
@@ -787,16 +795,7 @@ bool Document::SaveFile( ki::TextFileW& tf )
 	for( ulong i=0,iLast=tln()-1; i<=iLast; ++i )
 		tf.WriteLine( tl(i), len(i), i==iLast );
 
-	if( tf.Close() )
-	{
-		urdo_.SavedHere();
-		return true;
-	}
-	const DWORD err = ::GetLastError();
-	urdo_.SavedNowhere();
-	Fire_MODIFYFLAGCHANGE();
-	::SetLastError( err );
-	return false;
+	return tf.Close();
 }
 
 

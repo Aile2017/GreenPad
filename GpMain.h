@@ -75,6 +75,7 @@ private:
 	bool Save_showDlgIfNeeded();
 	bool ShowSaveDlg();
 	bool Save();
+	void ShowSaveFailure( UINT msgId, DWORD err, const TCHAR* copy );
 
 	void JumpToLine( ulong ln );
 	void SetupSubMenu();
