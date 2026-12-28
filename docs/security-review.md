@@ -42,13 +42,15 @@
 - 内容: フルパス指定・`SetDefaultDllDirectories` なし。`App::hasSysDLL()` は常に `true` を返す空実装。exe/作業フォルダの偽 DLL が優先される(DLL プランティング)。
 - 修正案: 起動直後に `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)`(Vista では KB2533623 が必要なので `GetProcAddress` で存在確認)、または `LoadLibraryEx(..., LOAD_LIBRARY_SEARCH_SYSTEM32)`。
 
-### 4. `cmd.exe` を名前だけで起動(低〜中) — 未修正
+### 4. `cmd.exe` を名前だけで起動(低〜中) — 修正済み (2026-12-28)
+- 対応: `CreateExternalProcess` で、`cmd` / `cmd.exe` で始まるコマンドはシステムディレクトリの `cmd.exe` をフルパスで起動する。`PATH` 先頭追加は仕様として残し、前提を `external-filter-spec.md` に明記。
 - 場所: `GpExFilter.cpp:425`、`GpMain.cpp:148`(`CreateExternalProcess`)
 - 内容: `CreateProcess(NULL, "cmd.exe /c ...")` は exe のフォルダを先に検索する。さらに子プロセスの `PATH` 先頭に GreenPad のフォルダを追加している(これは仕様: ポータブルなツールを同梱できるようにするため)。
 - 影響: GreenPad のフォルダが他者に書き込める場合、偽の `cmd.exe` 等が実行される。
 - 修正案: `%ComSpec%` またはシステムディレクトリからのフルパスで起動する。`PATH` 先頭追加は仕様として残すなら、ドキュメントに前提(フォルダは信頼できる場所)を明記する。
 
-### 5. 外部フィルター出力バッファの 32 ビット計算(低) — 未修正
+### 5. 外部フィルター出力バッファの 32 ビット計算(低) — 修正済み (2026-12-28)
+- 対応: stdout は 256MB を上限とし、超過時は本文を変更せずエラー表示。stderr は 64KB まで保持し残りは読み捨てる。バッファ拡張の失敗時に、途中で切れた出力で本文を置き換えていた問題も修正。
 - 場所: `GpExFilter.cpp:488`(stdout)、`GpExFilter.cpp:54`(stderr)
 - 内容: `DWORD` の `cap * 2 + n` がオーバーフローすると不正サイズで `HeapReAlloc` 後に `memcpy`。約 2GB 超の出力が必要なため発生確率は低い。
 - 修正案: 出力サイズに上限(例: 256MB)を設け、超えたら打ち切ってエラー表示。
@@ -68,4 +70,4 @@
 5. 余裕があれば `-fsanitize=address,undefined` のビルドと、不正な `.lng` / テキストファイルを使ったファジング。
 
 ## 推奨する修正順
-項目 3・1・2 は修正済み。残りは 4 → 5。
+項目 1〜5 はすべて修正済み。次は「今後の点検候補」を参照。

@@ -29,7 +29,14 @@ Exit code handling follows the grep convention:
   This covers tools such as `grep` that use exit code 1 to mean "no matches found" rather than a runtime error.
 - **Any other exit code, or exit code 1 with stderr output**: the original text is preserved and an error dialog is shown.
   - If stderr has output, it is included in the dialog message.
+  - If stderr has more than 64 KB of output, only the first 64 KB is shown.
   - If stderr is empty, only `Exit code: N` is shown.
+- **stdout larger than 256 MB** (or not enough memory to hold it): the filter is stopped, the original text is preserved and an error dialog (`IDS_EXFILTER_TOOLARGE`) is shown.
+
+### Security Assumptions
+
+- A command starting with a bare `cmd` or `cmd.exe` always runs the one in the Windows system directory, never one next to `GreenPad.exe`.
+- The GreenPad directory is put at the front of the child's `PATH` so that portable tools can be bundled. Programs placed there take precedence over system ones, so keep GreenPad in a directory that other users cannot write to.
 
 ### Why Execute via `cmd.exe /c`
 
@@ -204,6 +211,17 @@ Pinned list full message (`IDS_EXFILTER_PINFULL`):
 | zh-TW | `固定清單已滿（上限：%d）。` |
 | ko-KR | `고정 목록이 가득 찼습니다 (최대: %d).` |
 | ru-RU | `Список закреплённых команд заполнен (макс.: %d).` |
+
+Output too large message (`IDS_EXFILTER_TOOLARGE`). `%d` is replaced with the limit in MB:
+
+| Language | String |
+|---|---|
+| en-US | `External filter output is too large (limit: %d MB). The text was not changed.` |
+| ja-JP | `外部フィルタの出力が大きすぎます (上限: %d MB)。テキストは変更されていません。` |
+| zh-CN | `外部过滤器的输出过大（上限：%d MB）。文本未更改。` |
+| zh-TW | `外部篩選器的輸出過大（上限：%d MB）。文字未變更。` |
+| ko-KR | `외부 필터의 출력이 너무 큽니다 (최대: %d MB). 텍스트는 변경되지 않았습니다.` |
+| ru-RU | `Слишком большой вывод внешнего фильтра (макс.: %d МБ). Текст не изменён.` |
 
 ### Usage Examples
 

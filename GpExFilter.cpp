@@ -20,6 +20,11 @@ using namespace editwing;
 
 namespace {
 
+enum {
+	EXF_STDOUT_MAX_MB = 256,       // larger output is rejected with an error
+	EXF_STDERR_MAX    = 64 * 1024  // only shown in a message box; the rest is dropped
+};
+
 struct ExfStdinArgs {
 	HANDLE hSrc; // temp file to read
 	HANDLE hDst; // stdin pipe write-end
@@ -42,6 +47,7 @@ struct ExfStderrArgs {
 	BYTE*  buf;
 	DWORD  size;
 	DWORD  cap;
+	bool   truncated;
 };
 
 static DWORD WINAPI ExfStderrThread(void* arg)
@@ -50,17 +56,22 @@ static DWORD WINAPI ExfStderrThread(void* arg)
 	BYTE tmp[4096];
 	DWORD n;
 	while (ReadFile(a->hSrc, tmp, sizeof(tmp), &n, NULL) && n > 0) {
-		if (a->size + n > a->cap) {
-			DWORD newCap = (a->cap ? a->cap * 2 : 4096) + n;
-			BYTE* nb = a->buf
-				? (BYTE*)HeapReAlloc(GetProcessHeap(), 0, a->buf, newCap)
-				: (BYTE*)HeapAlloc(GetProcessHeap(), 0, newCap);
-			if (!nb) break;
-			a->buf = nb; a->cap = newCap;
+		// Keep draining after the buffer is full so the child is not blocked
+		if (!a->buf) continue;
+		if (n > a->cap - a->size) {
+			n = a->cap - a->size;
+			a->truncated = true;
 		}
-		if (!a->buf) break;
 		memcpy(a->buf + a->size, tmp, n);
 		a->size += n;
+	}
+	if (a->truncated) {
+		// Drop a UTF-8 sequence that may have been cut at the end
+		int back = 0;
+		while (back < 3 && a->size > 0 && (a->buf[a->size-1] & 0xC0) == 0x80)
+			--a->size, ++back;
+		if (a->size > 0 && a->buf[a->size-1] >= 0xC0)
+			--a->size;
 	}
 	CloseHandle(a->hSrc);
 	return 0;
@@ -473,7 +484,8 @@ void GreenPadWnd::on_exfilter()
 	ExfStderrArgs stderrArgs;
 	stderrArgs.hSrc = hStderrR;
 	stderrArgs.size = 0;
-	stderrArgs.cap  = 4096;
+	stderrArgs.cap  = EXF_STDERR_MAX;
+	stderrArgs.truncated = false;
 	stderrArgs.buf  = (BYTE*)HeapAlloc(GetProcessHeap(), 0, stderrArgs.cap);
 	HANDLE hStderrThread = CreateThread(NULL, 0, ExfStderrThread, &stderrArgs, 0, NULL);
 
@@ -481,13 +493,17 @@ void GreenPadWnd::on_exfilter()
 	DWORD stdoutCap  = 256 * 1024;
 	BYTE* stdoutBuf  = (BYTE*)HeapAlloc(GetProcessHeap(), 0, stdoutCap);
 	DWORD stdoutSize = 0;
+	const DWORD stdoutMax = (DWORD)EXF_STDOUT_MAX_MB * 1024 * 1024;
+	bool tooLarge = false; // output incomplete: must not replace the text
 	if (stdoutBuf) {
 		BYTE tmp[8192]; DWORD n;
 		while (ReadFile(hStdoutR, tmp, sizeof(tmp), &n, NULL) && n > 0) {
 			if (stdoutSize + n > stdoutCap) {
+				if (n > stdoutMax - stdoutSize) { tooLarge = true; break; }
 				DWORD newCap = stdoutCap * 2 + n;
+				if (newCap > stdoutMax) newCap = stdoutMax;
 				BYTE* nb = (BYTE*)HeapReAlloc(GetProcessHeap(), 0, stdoutBuf, newCap);
-				if (!nb) break;
+				if (!nb) { tooLarge = true; break; }
 				stdoutBuf = nb; stdoutCap = newCap;
 			}
 			memcpy(stdoutBuf + stdoutSize, tmp, n);
@@ -495,6 +511,8 @@ void GreenPadWnd::on_exfilter()
 		}
 	}
 	CloseHandle(hStdoutR);
+	if (tooLarge)
+		TerminateProcess(psi.hProcess, 1);
 
 	// --- Wait for everything ---
 	WaitForSingleObject(hWriteThread, INFINITE);
@@ -510,7 +528,9 @@ void GreenPadWnd::on_exfilter()
 	bool noStderr = !stderrArgs.buf || stderrArgs.size == 0;
 	bool treatAsSuccess = (exitCode == 0) || (exitCode == 1 && noStderr);
 
-	if (treatAsSuccess && !stdoutBuf) {
+	if (tooLarge) {
+		// Reported below, together with a failure to decode the output
+	} else if (treatAsSuccess && !stdoutBuf) {
 		// stdout buffer allocation failed; leave text unchanged silently
 		if (!hadSelection) edit_.getCursor().MoveCur(origCurPos, false);
 	} else if (treatAsSuccess) {
@@ -530,12 +550,13 @@ void GreenPadWnd::on_exfilter()
 						size_t newCap = resCap * 2;
 						unicode* nb = (unicode*)HeapReAlloc(GetProcessHeap(), 0,
 						                                    resBuf, newCap * sizeof(unicode));
-						if (!nb) break;
+						if (!nb) { tooLarge = true; break; }
 						resBuf = nb; resCap = newCap;
 					}
 				}
 				resBuf[resLen] = 0;
-				edit_.getCursor().Input(resBuf, resLen);
+				if (!tooLarge)
+					edit_.getCursor().Input(resBuf, resLen);
 				HeapFree(GetProcessHeap(), 0, resBuf);
 			}
 		}
@@ -576,6 +597,14 @@ void GreenPadWnd::on_exfilter()
 			}
 		}
 		MsgBox(errMsg.c_str(), RzsString(IDS_APPNAME).c_str(), MB_OK | MB_ICONWARNING);
+	}
+
+	if (tooLarge) {
+		if (!hadSelection) edit_.getCursor().MoveCur(origCurPos, false);
+		TCHAR msg[256];
+		LangManager::Format(msg, countof(msg),
+			RzsString(IDS_EXFILTER_TOOLARGE).c_str(), (int)EXF_STDOUT_MAX_MB);
+		MsgBox(msg, RzsString(IDS_APPNAME).c_str(), MB_OK | MB_ICONWARNING);
 	}
 
 	// Cleanup

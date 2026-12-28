@@ -42,6 +42,7 @@
 #define IDS_NOTFOUNDUP                  30
 #define IDS_NOTFOUND_SELDOWN            31
 #define IDS_NOTFOUND_SELUP              32
+#define IDS_EXFILTER_TOOLARGE           33
 
 #define IDR_MAIN                        103
 //#define IDD_OPENFILEHOOK                105

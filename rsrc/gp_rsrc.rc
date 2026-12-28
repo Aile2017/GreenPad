@@ -476,6 +476,7 @@ BEGIN
     IDS_EXFILTER_PINFULL    "Pinned list is full (max: %d)."
     IDS_EXFILTER_PINNED     "Pin"
     IDS_EXFILTER_COMMAND    "Command"
+    IDS_EXFILTER_TOOLARGE   "External filter output is too large (limit: %d MB). The text was not changed."
 END
 
 #endif

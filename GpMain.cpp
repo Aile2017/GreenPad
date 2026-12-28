@@ -136,6 +136,27 @@ static TCHAR* BuildExternalProcessEnvironment()
 	return out;
 }
 
+// If cmdLine starts with a bare "cmd" or "cmd.exe", store the full path of the
+// system cmd.exe in path. Otherwise CreateProcess() would look for it in the
+// GreenPad directory first.
+static bool GetSystemCmdPath( const TCHAR* cmdLine, TCHAR (&path)[MAX_PATH] )
+{
+	static const TCHAR name[] = TEXT("cmd.exe");
+	size_t i = 0;
+	while( i < 7 && tolowerASCII(cmdLine[i]) == name[i] )
+		++i;
+	if( (i != 3 && i != 7)
+	 || (cmdLine[i] != TEXT('\0') && cmdLine[i] != TEXT(' ') && cmdLine[i] != TEXT('\t')) )
+		return false;
+
+	const UINT len = ::GetSystemDirectory( path, countof(path) );
+	if( len == 0 || len + 1 + countof(name) > countof(path) )
+		return false;
+	path[len] = TEXT('\\');
+	my_lstrcpy( path + len + 1, name );
+	return true;
+}
+
 BOOL CreateExternalProcess(
 	LPTSTR cmdLine, BOOL inheritHandles, DWORD creationFlags,
 	LPSTARTUPINFO startupInfo, LPPROCESS_INFORMATION processInfo)
@@ -145,8 +166,10 @@ BOOL CreateExternalProcess(
 	if( env )
 		flags |= CREATE_UNICODE_ENVIRONMENT;
 
+	TCHAR cmdPath[MAX_PATH];
+	const TCHAR* app = GetSystemCmdPath( cmdLine, cmdPath ) ? cmdPath : NULL;
 	BOOL ret = ::CreateProcess(
-		NULL, cmdLine, NULL, NULL, inheritHandles, flags, env, NULL, startupInfo, processInfo);
+		app, cmdLine, NULL, NULL, inheritHandles, flags, env, NULL, startupInfo, processInfo);
 
 	if( env )
 		HeapFree(GetProcessHeap(), 0, env);

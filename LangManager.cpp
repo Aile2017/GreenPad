@@ -163,6 +163,7 @@ static const NameIdPair kStringNames[] = {
     {L"IDS_NOTFOUNDUP",       30},
     {L"IDS_NOTFOUND_SELDOWN", 31},
     {L"IDS_NOTFOUND_SELUP",   32},
+    {L"IDS_EXFILTER_TOOLARGE", 33},
 };
 
 static const NameIdPair kCommandNames[] = {
