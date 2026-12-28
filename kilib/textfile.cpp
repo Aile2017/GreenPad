@@ -2268,7 +2268,7 @@ int TextFileR::chardetAutoDetection( const uchar* ptr, size_t siz )
 		return 0;
 
 	chardet_handle_t pdet = NULL;
-	char charset[128];
+	char charset[128] = ""; // Stays empty if nothing is detected
 
     if( 0 != api.create(&pdet) )
 	{

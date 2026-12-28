@@ -125,6 +125,7 @@ F6       = None
 - `Ctrl+C` `V` `X` `Z` の意味が変わる。コピーなどは `Ctrl+Insert`、`Shift+Insert`、`Shift+Delete` を使う。`Redo` は `Ctrl+Shift+Z` に割り当てる
 - 外部フィルターは `Ctrl+G` が使えなくなるため、`Ctrl+K G` に割り当てる
 - 標準の `Ctrl+Shift+E`(保存せずに終了)が `Ctrl+E` の近くに残ると危険なので、`Ctrl+Shift+E` `X` `S` `D` `A` `F` `R` `C` は、対応する `Select...` に割り当てる
+- 標準の `Ctrl+Shift+U`(先頭まで削除)と `Ctrl+Shift+K`(末尾まで削除)も、`Ctrl+U` と `Ctrl+K` の近くにあって危険なので、`None` で無効にする
 
 ## 7. 実装方針
 1. カーソル操作と追加機能に `ID_CMD_*` を割り当て、`GreenPadWnd::on_command()` から呼ぶ

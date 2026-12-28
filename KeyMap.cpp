@@ -404,7 +404,7 @@ bool KeyMap::LoadFile( const wchar_t* path )
 {
 	enum { MAX_SIZE = 256*1024 }; // Way more than any reasonable definition
 
-	HANDLE h = ::CreateFileW( path, GENERIC_READ, FILE_SHARE_READ, NULL,
+	HANDLE h = ::CreateFileW( path, GENERIC_READ, FILE_SHARE_READ|FILE_SHARE_WRITE, NULL,
 		OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL );
 	if( h == INVALID_HANDLE_VALUE )
 		return false;

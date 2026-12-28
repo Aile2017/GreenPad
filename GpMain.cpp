@@ -811,9 +811,10 @@ void GreenPadWnd::CancelSecondStroke()
 		return;
 	keyVk_ = 0;
 	// Show the cursor position again
-	const DPos c = old_cur_, s = old_sel_;
+	const view::VPos *c, *s;
+	edit_.getCursor().getCurPosUnordered( &c, &s );
 	old_cur_ = DPos( (ulong)-1, 0 );
-	on_move( c, s );
+	on_move( *c, *s );
 }
 
 // Returns false if the message must be processed as usual.

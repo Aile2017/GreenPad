@@ -81,6 +81,14 @@ static DWORD WINAPI ExfStderrThread(void* arg)
 
 //-------------------------------------------------------------------------
 
+// Stop the filter. Stopping only cmd.exe is not enough: a command that keeps
+// running holds the pipes open, and we would wait for it forever.
+static void ExfTerminate(HANDLE hJob, HANDLE hProcess)
+{
+	if (!hJob || !TerminateJobObject(hJob, 1))
+		TerminateProcess(hProcess, 1);
+}
+
 void GreenPadWnd::on_exfilter()
 {
 	// --- Show command-input dialog ---
@@ -455,7 +463,19 @@ void GreenPadWnd::on_exfilter()
 	PROCESS_INFORMATION psi;
 	bool launched = CreateExternalProcess(
 		const_cast<TCHAR*>(cmdLine.c_str()),
-		TRUE, CREATE_NO_WINDOW, &sti, &psi) != FALSE;
+		TRUE, CREATE_NO_WINDOW|CREATE_SUSPENDED, &sti, &psi) != FALSE;
+
+	// The job contains cmd.exe and all it starts, to be able to stop them.
+	// Closing it does not stop anything: a filter may leave a program open.
+	HANDLE hJob = NULL;
+	if (launched) {
+		hJob = CreateJobObject(NULL, NULL);
+		if (hJob && !AssignProcessToJobObject(hJob, psi.hProcess)) {
+			CloseHandle(hJob);
+			hJob = NULL;
+		}
+		ResumeThread(psi.hThread);
+	}
 
 	CloseHandle(hStdinR);
 	CloseHandle(hStdoutW);
@@ -480,7 +500,8 @@ void GreenPadWnd::on_exfilter()
 		CloseHandle(hStdinW);
 		CloseHandle(hStdoutR);
 		CloseHandle(hStderrR);
-		TerminateProcess(psi.hProcess, 1);
+		ExfTerminate(hJob, psi.hProcess);
+		if (hJob) CloseHandle(hJob);
 		CloseHandle(psi.hProcess);
 		DeleteFile(tmpIn);
 		if (!hadSelection) edit_.getCursor().MoveCur(origCurPos, false);
@@ -521,7 +542,7 @@ void GreenPadWnd::on_exfilter()
 	}
 	CloseHandle(hStdoutR);
 	if (tooLarge)
-		TerminateProcess(psi.hProcess, 1);
+		ExfTerminate(hJob, psi.hProcess);
 
 	// --- Wait for everything ---
 	WaitForSingleObject(hWriteThread, INFINITE);
@@ -532,6 +553,7 @@ void GreenPadWnd::on_exfilter()
 	DWORD exitCode = 1;
 	GetExitCodeProcess(psi.hProcess, &exitCode);
 	CloseHandle(psi.hProcess);
+	if (hJob) CloseHandle(hJob);
 
 	// exit code 1 with no stderr = "no matches" (grep convention); treat as success
 	bool noStderr = !stderrArgs.buf || stderrArgs.size == 0;
